@@ -1,0 +1,209 @@
+package com.tixbox.app.ui.canvas
+
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import com.tixbox.app.domain.model.SeatSection
+import com.tixbox.app.geometry.HallGeometry
+import com.tixbox.app.geometry.ScreenGeometry
+import com.tixbox.app.ui.format.PriceFormatter
+
+/**
+ * Bộ tài nguyên đồ họa và văn bản đã đo sẵn phục vụ lớp vẽ [SeatMapRenderer].
+ *
+ * Tác dụng:
+ * Khởi tạo một lần duy nhất ngoài khối vẽ Canvas (`remember`) toàn bộ [Path], [Stroke],
+ * [CornerRadius] và [TextLayoutResult] để tránh cấp phát đối tượng nặng trong vòng lặp `DrawScope`.
+ *
+ * Đầu vào:
+ * @property screenArcPath Đường cong chính của màn chiếu trong hệ tọa độ thế giới.
+ * @property screenBackdropPath Dải nền phẳng trung tính ngay phía trên đường cong màn chiếu (không gradient).
+ * @property screenStroke Bút vẽ nét dày đầu bo tròn cho đường cong màn chiếu.
+ * @property standardSeatStroke Bút vẽ viền tiêu chuẩn cho ghế thường còn trống.
+ * @property vipSeatStroke Bút vẽ viền dày hơn tạo phân cấp trực quan cho ghế VIP còn trống.
+ * @property coupleSeatStroke Bút vẽ viền cho ghế đôi liền khối còn trống.
+ * @property reservedSeatStroke Bút vẽ viền mảnh nhẹ cho ghế đã đặt.
+ * @property unavailableSeatStroke Bút vẽ viền nét đứt cho ghế không khả dụng.
+ * @property standardCorner Bán kính bo góc cho ghế thường (đơn vị thế giới).
+ * @property vipCorner Bán kính bo góc cho ghế VIP (đơn vị thế giới).
+ * @property coupleCorner Bán kính bo góc cho ghế đôi (đơn vị thế giới).
+ * @property aisleCorner Bán kính bo góc cho dải lối đi dọc (đơn vị thế giới).
+ * @property detailCorner Bán kính bo góc cho thanh tựa và đệm ghế (đơn vị thế giới).
+ * @property screenLabel Văn bản `MÀN CHIẾU` đã đo sẵn bằng [TextMeasurer].
+ * @property rowLabels Bản đồ văn bản nhãn hàng `A–O` đã đo sẵn.
+ * @property sectionLabels Bản đồ văn bản tiêu đề từng phân khu kèm giá VND đã đo sẵn.
+ *
+ * Đầu ra:
+ * Đối tượng bộ đệm bất biến tái sử dụng xuyên suốt các khung hình vẽ Canvas.
+ */
+class SeatMapResources private constructor(
+    val screenArcPath: Path,
+    val screenBackdropPath: Path,
+    val screenStroke: Stroke,
+    val standardSeatStroke: Stroke,
+    val vipSeatStroke: Stroke,
+    val coupleSeatStroke: Stroke,
+    val reservedSeatStroke: Stroke,
+    val unavailableSeatStroke: Stroke,
+    val standardCorner: CornerRadius,
+    val vipCorner: CornerRadius,
+    val coupleCorner: CornerRadius,
+    val aisleCorner: CornerRadius,
+    val detailCorner: CornerRadius,
+    val screenLabel: TextLayoutResult,
+    val rowLabels: Map<Char, TextLayoutResult>,
+    val sectionLabels: Map<SeatSection, TextLayoutResult>,
+) {
+    /**
+     * Nhà máy khởi tạo [SeatMapResources] từ hình học phòng chiếu và chuỗi tiếng Việt.
+     *
+     * Tác dụng:
+     * Xây dựng đường cong màn chiếu và đo sẵn toàn bộ nhãn chữ một lần trước khi vào pha vẽ.
+     *
+     * Đầu vào:
+     * Không lưu trạng thái nội bộ; nhận tham số qua hàm [create].
+     *
+     * Đầu ra:
+     * Trả về thể hiện [SeatMapResources] hoàn chỉnh.
+     */
+    companion object {
+        /**
+         * Tạo bộ tài nguyên đồ họa và văn bản đã đo sẵn cho một [HallGeometry].
+         *
+         * Tác dụng:
+         * Đo sẵn chữ màn chiếu, nhãn hàng A–O và tiêu đề ba phân khu kèm giá vé,
+         * đồng thời tạo trước các [Path] màn chiếu và [Stroke] ghế.
+         *
+         * Đầu vào:
+         * @param geometry Hình học phòng chiếu chứa tọa độ màn chiếu và danh sách hàng/phân khu.
+         * @param textMeasurer Công cụ đo văn bản Compose (`rememberTextMeasurer`).
+         * @param screenLabelText Chuỗi tiếng Việt hiển thị dưới màn chiếu (ví dụ: `"MÀN CHIẾU"`).
+         * @param sectionNames Bản đồ tên tiếng Việt cho từng [SeatSection] đọc từ `strings.xml`.
+         *
+         * Đầu ra:
+         * @return Thể hiện [SeatMapResources] đã khởi tạo đầy đủ để truyền vào [SeatMapRenderer].
+         */
+        fun create(
+            geometry: HallGeometry,
+            textMeasurer: TextMeasurer,
+            screenLabelText: String,
+            sectionNames: Map<SeatSection, String>,
+        ): SeatMapResources {
+            val screenStyle = TextStyle(
+                fontFamily = FontFamily.Default,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 11.sp,
+                letterSpacing = 1.6.sp,
+            )
+            val sectionStyle = TextStyle(
+                fontFamily = FontFamily.Default,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 11.sp,
+                letterSpacing = 0.4.sp,
+            )
+            val rowStyle = TextStyle(
+                fontFamily = FontFamily.Default,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 11.sp,
+                letterSpacing = 0.sp,
+            )
+
+            val measuredScreen = textMeasurer.measure(text = screenLabelText, style = screenStyle)
+            val measuredRows = geometry.rowAnchors.associate { anchor ->
+                anchor.rowLabel to textMeasurer.measure(
+                    text = anchor.rowLabel.toString(),
+                    style = rowStyle,
+                )
+            }
+            val measuredSections = SeatSection.entries.associateWith { section ->
+                val title = sectionNames.getValue(section)
+                val price = PriceFormatter.formatVnd(section.category.defaultPriceVnd)
+                textMeasurer.measure(text = "$title · $price", style = sectionStyle)
+            }
+
+            return SeatMapResources(
+                screenArcPath = buildScreenArcPath(geometry.screen),
+                screenBackdropPath = buildScreenBackdropPath(geometry.screen),
+                screenStroke = Stroke(width = 4.5f, cap = StrokeCap.Round),
+                standardSeatStroke = Stroke(width = 1.5f),
+                vipSeatStroke = Stroke(width = 2.2f),
+                coupleSeatStroke = Stroke(width = 1.8f),
+                reservedSeatStroke = Stroke(width = 1.0f),
+                unavailableSeatStroke = Stroke(
+                    width = 1.3f,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.5f, 2.5f)),
+                ),
+                standardCorner = CornerRadius(5f, 5f),
+                vipCorner = CornerRadius(6f, 6f),
+                coupleCorner = CornerRadius(7f, 7f),
+                aisleCorner = CornerRadius(4f, 4f),
+                detailCorner = CornerRadius(1.5f, 1.5f),
+                screenLabel = measuredScreen,
+                rowLabels = measuredRows,
+                sectionLabels = measuredSections,
+            )
+        }
+
+        /**
+         * Dựng đường cong bậc hai đại diện cho bề mặt màn chiếu.
+         *
+         * Tác dụng:
+         * Tạo [Path] uốn nhẹ hướng về phía khán giả trong hệ tọa độ thế giới.
+         *
+         * Đầu vào:
+         * @param screen Thông số hình học màn chiếu từ [HallGeometry].
+         *
+         * Đầu ra:
+         * @return Đối tượng [Path] hở vẽ đường cong màn chiếu.
+         */
+        private fun buildScreenArcPath(screen: ScreenGeometry): Path = Path().apply {
+            moveTo(screen.leftX, screen.baselineY)
+            quadraticTo(
+                x1 = screen.centerX,
+                y1 = screen.arcPeakY,
+                x2 = screen.rightX,
+                y2 = screen.baselineY,
+            )
+        }
+
+        /**
+         * Dựng dải hình học phẳng nhẹ phía dưới đường cong màn chiếu (không sử dụng gradient).
+         *
+         * Tác dụng:
+         * Tạo chiều sâu kiến trúc tối giản cho khu vực màn chiếu bằng một mảng màu trung tính phẳng
+         * tuân thủ tuyệt đối quy tắc không gradient của Clean Ticket.
+         *
+         * Đầu vào:
+         * @param screen Thông số hình học màn chiếu từ [HallGeometry].
+         *
+         * Đầu ra:
+         * @return Đối tượng [Path] khép kín cho dải nền màn chiếu.
+         */
+        private fun buildScreenBackdropPath(screen: ScreenGeometry): Path = Path().apply {
+            val bandThickness = 9f
+            moveTo(screen.leftX + 4f, screen.baselineY + 1f)
+            quadraticTo(
+                x1 = screen.centerX,
+                y1 = screen.arcPeakY + 1f,
+                x2 = screen.rightX - 4f,
+                y2 = screen.baselineY + 1f,
+            )
+            lineTo(screen.rightX - 14f, screen.baselineY + bandThickness)
+            quadraticTo(
+                x1 = screen.centerX,
+                y1 = screen.arcPeakY + bandThickness,
+                x2 = screen.leftX + 14f,
+                y2 = screen.baselineY + bandThickness,
+            )
+            close()
+        }
+    }
+}
