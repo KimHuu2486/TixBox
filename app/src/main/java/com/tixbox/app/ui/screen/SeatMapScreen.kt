@@ -24,36 +24,47 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.tixbox.app.R
 import com.tixbox.app.domain.model.ShowtimeInfo
 import com.tixbox.app.geometry.HallLayoutEngine
 import com.tixbox.app.ui.canvas.SeatMapCanvas
+import com.tixbox.app.ui.canvas.ViewportController
+import com.tixbox.app.ui.canvas.rememberViewportController
+import com.tixbox.app.ui.format.SeatLabels
 import com.tixbox.app.ui.state.SeatMapUiState
+import com.tixbox.app.ui.state.SeatTapFeedback
 import com.tixbox.app.ui.theme.TixBoxColors
 import com.tixbox.app.ui.viewmodel.SeatMapViewModel
 
+/** Thẻ kiểm thử cố định cho dòng văn bản phản hồi mã ghế vừa chạm ở chân trang. */
+const val TAP_FEEDBACK_TEST_TAG = "tap_feedback_text"
+
 /**
- * Màn hình chính hiển thị sơ đồ phòng chiếu TixBox ở Phase 1B.
+ * Màn hình chính hiển thị sơ đồ phòng chiếu TixBox ở Phase 2.
  *
  * Tác dụng:
  * Thu thập [SeatMapUiState] từ [SeatMapViewModel], tính trước [com.tixbox.app.geometry.HallGeometry]
- * một lần từ danh sách 192 ghế, rồi kết hợp phần tiêu đề suất chiếu tối giản, vùng [SeatMapCanvas]
- * chiếm trọng tâm màn hình và dải tóm tắt tổng quan ở cạnh dưới theo ngôn ngữ Clean Ticket.
+ * một lần từ danh sách 192 ghế, kết nối [ViewportController] cho thao tác kéo/phóng trên [SeatMapCanvas]
+ * và hiển thị phản hồi chạm tiếng Việt đồng bộ từ nguồn [SeatMapUiState.tapFeedback] tại chân trang.
  *
  * Đầu vào:
- * @param viewModel [SeatMapViewModel] cung cấp `StateFlow<SeatMapUiState>` làm nguồn dữ liệu duy nhất.
+ * @param viewModel [SeatMapViewModel] cung cấp `StateFlow<SeatMapUiState>` và hàm [SeatMapViewModel.onCanvasTapped].
  * @param modifier [Modifier] áp dụng cho khung gốc của màn hình.
+ * @param viewportController Bộ điều khiển góc nhìn camera (mặc định tự tạo qua [rememberViewportController], cho phép truyền từ test để kiểm chứng).
  *
  * Đầu ra:
- * Kết xuất toàn bộ giao diện Phase 1B bằng tiếng Việt trên nền sáng `#FFFFFF`.
+ * Kết xuất toàn bộ giao diện Phase 2 bằng tiếng Việt trên nền sáng `#FFFFFF`.
  */
 @Composable
 fun SeatMapScreen(
     viewModel: SeatMapViewModel,
     modifier: Modifier = Modifier,
+    viewportController: ViewportController = rememberViewportController(),
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val geometry = remember(uiState.seats) {
@@ -82,6 +93,8 @@ fun SeatMapScreen(
         SeatMapCanvas(
             uiState = uiState,
             geometry = geometry,
+            controller = viewportController,
+            onSeatTapped = viewModel::onCanvasTapped,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
@@ -114,7 +127,7 @@ fun SeatMapScreen(
  * @param modifier [Modifier] định vị cho khối tiêu đề.
  *
  * Đầu ra:
- * Kết xuất khối tiêu đề suất chiếu hai dòng bằng tiếng Việt.
+ * Kết xuất khối tiêu đề suất chiếu bằng tiếng Việt.
  */
 @Composable
 private fun ScreeningHeader(
@@ -171,28 +184,48 @@ private fun ScreeningHeader(
 }
 
 /**
- * Dải tóm tắt tình trạng phòng chiếu ở cạnh dưới màn hình Phase 1B.
+ * Dải chân trang hiển thị phản hồi mã ghế vừa chạm và tóm tắt phòng chiếu ở Phase 2.
  *
  * Tác dụng:
- * Hiển thị tổng quan số ghế theo trạng thái và phân khu dưới dạng văn bản tĩnh gọn nhẹ
- * (chưa mở rộng thành Bottom Sheet hay bộ lọc tương tác ở Phase 1).
+ * Đọc trực tiếp từ [SeatMapUiState.tapFeedback] để hiển thị dòng phản hồi tiếng Việt có mã ghế
+ * đặt ngay đầu dòng với chiều cao cố định 1 dòng (`minLines = 1, maxLines = 1`), bảo đảm
+ * chiều cao vùng chân trang không bao giờ thay đổi khi chạm ghế và không làm bật lại góc nhìn Canvas.
  *
  * Đầu vào:
- * @param uiState Trạng thái cung cấp các chỉ số đếm ghế của phòng chiếu.
+ * @param uiState Trạng thái cung cấp [SeatMapUiState.tapFeedback] và các chỉ số đếm ghế.
  * @param modifier [Modifier] định vị cho khối chân trang.
  *
  * Đầu ra:
- * Kết xuất hai dòng thống kê phòng chiếu gọn gàng bằng tiếng Việt.
+ * Kết xuất ba dòng thông tin cố định chiều cao bằng tiếng Việt.
  */
 @Composable
 private fun HallSummaryFooter(
     uiState: SeatMapUiState,
     modifier: Modifier = Modifier,
 ) {
+    val feedbackText = resolveTapFeedbackText(uiState = uiState)
+    val feedbackColor = when (uiState.tapFeedback) {
+        is SeatTapFeedback.SeatHit -> TixBoxColors.CleanInk
+        SeatTapFeedback.None, SeatTapFeedback.EmptySpace -> TixBoxColors.SecondaryInk
+    }
+
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
+        Text(
+            text = feedbackText,
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.Medium,
+            color = feedbackColor,
+            minLines = 1,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag(TAP_FEEDBACK_TEST_TAG),
+        )
         Text(
             text = stringResource(
                 id = R.string.seat_map_summary_line,
@@ -201,9 +234,11 @@ private fun HallSummaryFooter(
                 uiState.reservedCount,
                 uiState.unavailableCount,
             ),
-            style = MaterialTheme.typography.bodySmall,
-            color = TixBoxColors.CleanInk,
+            style = MaterialTheme.typography.labelSmall,
+            color = TixBoxColors.SecondaryInk,
+            minLines = 1,
             maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Ellipsis,
         )
         Text(
@@ -215,8 +250,57 @@ private fun HallSummaryFooter(
             ),
             style = MaterialTheme.typography.labelSmall,
             color = TixBoxColors.SecondaryInk,
+            minLines = 1,
             maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+/**
+ * Tạo chuỗi phản hồi tiếng Việt tương ứng với [SeatMapUiState.tapFeedback] hiện tại.
+ *
+ * Tác dụng:
+ * Đặt mã ghế ở ngay đầu dòng đối với trạng thái [SeatTapFeedback.SeatHit] để không bao giờ bị cắt
+ * khi màn hình hẹp hoặc cỡ chữ lớn, đồng thời giữ thông tin loại ghế, trạng thái và lý do (nếu có).
+ *
+ * Đầu vào:
+ * @param uiState Trạng thái hiện tại chứa [SeatMapUiState.tapFeedback] và bảng tra cứu ghế.
+ *
+ * Đầu ra:
+ * @return Chuỗi tiếng Việt hoàn chỉnh hiển thị trên dòng phản hồi chân trang.
+ */
+@Composable
+private fun resolveTapFeedbackText(uiState: SeatMapUiState): String = when (val feedback = uiState.tapFeedback) {
+    SeatTapFeedback.None -> stringResource(id = R.string.tap_feedback_idle)
+    SeatTapFeedback.EmptySpace -> stringResource(id = R.string.tap_feedback_empty)
+    is SeatTapFeedback.SeatHit -> {
+        val seat = uiState.findSeatById(feedback.seatId)
+        if (seat == null) {
+            stringResource(id = R.string.tap_feedback_empty)
+        } else {
+            val categoryLabel = stringResource(id = SeatLabels.categoryLabelRes(seat.category))
+            val availabilityLabel = stringResource(
+                id = SeatLabels.availabilityLabelRes(uiState.effectiveAvailability(seat)),
+            )
+            val reason = seat.unavailableReason
+            if (reason.isNullOrBlank()) {
+                stringResource(
+                    id = R.string.tap_feedback_seat,
+                    seat.id,
+                    categoryLabel,
+                    availabilityLabel,
+                )
+            } else {
+                stringResource(
+                    id = R.string.tap_feedback_seat_with_reason,
+                    seat.id,
+                    categoryLabel,
+                    availabilityLabel,
+                    reason,
+                )
+            }
+        }
     }
 }

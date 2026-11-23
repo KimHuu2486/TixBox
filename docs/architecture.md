@@ -20,7 +20,7 @@ Trước khi thiết kế TixBox, dự án đã phân tích `references/cineseat
   - Dùng một Compose `Canvas` duy nhất, bọc hình học trong `withTransform` và vẽ nhãn chữ bằng `TextLayoutResult` đo sẵn ở tọa độ màn hình để chữ rõ nét ở mọi mức phóng.
   - Tính `Rect` của từng ghế một lần trong lớp hình học; cả lớp vẽ và bộ hit-testing dùng chung tập `Rect` đó để đảm bảo hình vẽ và vùng chạm khớp tuyệt đối.
   - Tách trạng thái `SELECTED` khỏi dữ liệu gốc để khi bỏ chọn luôn khôi phục đúng trạng thái ban đầu.
-  - Lưu ý kỹ thuật khi cài đặt cử chỉ ở Phase 2: `detectTransformGestures` của Compose truyền `centroid` ở sự kiện trước đó (`useCurrent = false`), vì vậy công thức zoom kết hợp pan phải neo theo `centroid + pan - anchor * newScale` để không cộng đôi độ dịch chuyển.
+  - Lưu ý kỹ thuật về cử chỉ: `detectTransformGestures` của Compose truyền `centroid` ở sự kiện trước đó (`useCurrent = false`), nên công thức zoom kết hợp pan phải neo theo `centroid + pan - anchor * newScale` để không cộng đôi độ dịch chuyển. Ngoài ra, việc xếp chồng riêng `detectTapGestures` và `detectTransformGestures` dễ phát sinh tap ảo khi hai ngón chạm dưới ngưỡng `touchSlop` rồi nhấc lần lượt; TixBox sử dụng một `awaitEachGesture` hợp nhất kiểm soát cả lượt `Main` và `Final` để tránh lỗi này.
 - **Điểm cải tiến và khác biệt của TixBox:**
   - Bố cục phòng chiếu 192 ghế riêng (`4 | 6 | 4`, 15 hàng `A–O`, hàng đầu `A` vát hai góc 10 ghế, 70 ghế VIP, 14 ghế đôi) có tỷ lệ khung hình world `~0.80`, cân đối hơn cho cả màn hình dọc (kể cả khi có Bottom Sheet) lẫn màn hình ngang.
   - Tách riêng tài nguyên đồ họa (`SeatMapResources`), bộ vẽ thuần (`SeatMapRenderer`) và thành phần `Canvas` (`SeatMapCanvas`) thay vì gộp chung trong một tệp lớn.
@@ -41,31 +41,34 @@ com.tixbox.app/
 │   └── MockHallRepository.kt       # Sinh 192 ghế giả lập xác định (fixed seed) và truy vấn theo ID
 ├── geometry/
 │   ├── HallGeometry.kt             # Cấu trúc kết quả hình học bất biến (Rect ghế, lối đi, nhãn, màn chiếu)
-│   └── HallLayoutEngine.kt         # Thuật toán bố trí tọa độ world 15 hàng A–O (4 | 6 | 4)
+│   ├── HallLayoutEngine.kt         # Thuật toán bố trí tọa độ world 15 hàng A–O (4 | 6 | 4)
+│   ├── ViewportTransform.kt        # ViewportState (world ↔ screen, zoomAndPan) và ViewportBounds (giới hạn pan/zoom)
+│   └── SeatHitTester.kt            # Hit-testing trong tọa độ thế giới theo Rect gốc + dung sai 3f
 ├── ui/
 │   ├── canvas/
-│   │   ├── SeatMapResources.kt     # Cache TextLayoutResult, Path, Stroke, PathEffect ngoài vòng vẽ
-│   │   ├── SeatMapRenderer.kt      # Hàm vẽ thuần trên DrawScope cho màn chiếu, lối đi, ghế, nhãn
-│   │   └── SeatMapCanvas.kt        # Compose Canvas duy nhất hiển thị toàn bộ 192 ghế
+│   │   ├── SeatMapResources.kt     # Cache TextLayoutResult (gồm số ghế 1..14), Path, Stroke, PathEffect ngoài vòng vẽ
+│   │   ├── SeatMapRenderer.kt      # Hàm vẽ thuần trên DrawScope cho màn chiếu, lối đi, ghế, vòng nhấn, nhãn & số ghế
+│   │   ├── SeatMapGestureDetector.kt # Bộ nhận dạng cử chỉ hợp nhất trên 1 awaitEachGesture (Main + Final)
+│   │   ├── ViewportController.kt   # Trạng thái camera UI (chỉ đọc trong pha draw và callback chạm)
+│   │   └── SeatMapCanvas.kt        # Compose Canvas duy nhất hiển thị 192 ghế + Pan/Zoom/Hit-testing
 │   ├── format/
-│   │   └── PriceFormatter.kt       # Định dạng tiền tệ tiếng Việt (ví dụ: 75.000 ₫)
+│   │   ├── PriceFormatter.kt       # Định dạng tiền tệ tiếng Việt (ví dụ: 75.000 ₫)
+│   │   └── SeatLabels.kt           # Ánh xạ enum miền sang chuỗi tiếng Việt trong strings.xml
 │   ├── screen/
-│   │   └── SeatMapScreen.kt        # Màn hình chính ghép phần tiêu đề suất chiếu và SeatMapCanvas
+│   │   └── SeatMapScreen.kt        # Màn hình chính ghép tiêu đề, SeatMapCanvas và chân trang phản hồi chạm
 │   ├── state/
-│   │   └── SeatMapUiState.kt       # Trạng thái UI bất biến (nguồn dữ liệu duy nhất)
+│   │   └── SeatMapUiState.kt       # Trạng thái UI bất biến + SeatTapFeedback (nguồn dữ liệu duy nhất)
 │   ├── theme/
 │   │   ├── Color.kt                # Bảng 4 màu cố định của Clean Ticket
 │   │   ├── Type.kt                 # Hệ thống chữ Roboto phân cấp rõ ràng
 │   │   └── Theme.kt                # Material 3 Light Theme cố định (tắt dynamicColor)
 │   └── viewmodel/
-│       └── SeatMapViewModel.kt     # ViewModel giữ StateFlow<SeatMapUiState>
+│       └── SeatMapViewModel.kt     # ViewModel giữ StateFlow<SeatMapUiState> và onCanvasTapped
 └── MainActivity.kt                 # Khởi tạo TixBoxTheme, ViewModel và SeatMapScreen
 ```
 
-Các mô-đun dự kiến bổ sung ở các giai đoạn tiếp theo (chưa triển khai ở Phase 1):
+Các mô-đun dự kiến bổ sung ở các giai đoạn tiếp theo:
 
-- `geometry/ViewportTransform.kt` & `geometry/SeatHitTester.kt` (Phase 2)
-- `ui/canvas/ViewportController.kt` (Phase 2)
 - `ui/components/SelectionBottomSheet.kt` (Phase 3)
 - `ui/components/FilterBar.kt` & `ui/components/LegendPanel.kt` (Phase 4)
 
@@ -96,19 +99,20 @@ flowchart LR
   1. Hình học (màn chiếu, lối đi, đường phân cách khu, 192 ghế) được vẽ trong một khối `withTransform { translate(offset); scale(scale, pivot = Offset.Zero) }`.
   2. Nhãn chữ (`MÀN CHIẾU`, tên và giá từng phân khu, nhãn hàng `A–O` hai bên) được vẽ sau ở tọa độ màn hình đã biến đổi (`world * scale + offset`) với hệ số thu chữ an toàn khi khung nhìn hẹp, giữ độ sắc nét và tránh chồng lấn.
 
-## 6. Thiết kế dự kiến cho Phase 2 (Cử chỉ, tọa độ và Hit-Testing)
+## 6. Cử chỉ, chuyển đổi tọa độ và Hit-Testing (Phase 2)
 
-Để Phase 2 mở rộng liền mạch mà không phải viết lại nền tảng Phase 1:
-
-- **Chuyển đổi tọa độ hai chiều:**
-  - `worldToScreen(p) = p * scale + offset`
+- **Chuyển đổi tọa độ hai chiều dùng chung (`ViewportState`):**
+  - `worldToScreen(w) = w * scale + offset`
   - `screenToWorld(p) = (p - offset) / scale`
-- **Pan có giới hạn biên:** Ràng buộc riêng từng trục X và Y theo kích thước bản đồ đã phóng so với vùng nhìn thấy (đã trừ chiều cao thu gọn của Bottom Sheet). Khi bản đồ nhỏ hơn vùng nhìn, giữ bản đồ nằm trọn bên trong; khi lớn hơn, giới hạn biên trượt không để bản đồ trôi ra khỏi màn hình.
-- **Pinch-to-Zoom quanh tâm hai ngón:** Giới hạn `scale ∈ [0.8 * fitScale, 5.0 * fitScale]`. Với `centroid` (tâm trước), `pan` và `zoom` từ `detectTransformGestures`:
-  - `newScale = (scale * zoom).coerceIn(minScale, maxScale)`
-  - `anchor = (centroid - offset) / scale`
-  - `newOffset = (centroid + pan) - anchor * newScale`
-- **Hit-testing trong không gian world:** Chuyển điểm chạm màn hình sang tọa độ world rồi kiểm tra trên chính danh sách `HallGeometry.seatGeometries` được dùng để vẽ. Mỗi `Rect` được mở rộng dung sai bằng `SEAT_GAP / 2` (3 đơn vị world) nên vùng chạm liền kề chạm nhau ở đường trung tuyến mà không chồng lấn; trường hợp cùng thỏa mãn sẽ chọn ghế có tâm gần nhất. Ghế đôi dùng đúng `Rect` rộng 2 cột nên chạm ở bất kỳ điểm nào trên chiều rộng ghế đều chính xác.
+- **Pan có giới hạn biên độc lập hai trục (`ViewportBounds`):** Ràng buộc riêng từng trục X và Y với `edgeMargin = 0f` trực tiếp trên `worldBounds` (vốn đã bao gồm `CANVAS_PADDING = 20f`): `lo = min(v0 - w0 * s, v1 - w1 * s)`, `hi = max(v0 - w0 * s, v1 - w1 * s)`. Khi kích thước sơ đồ nhỏ hơn khung nhìn, sơ đồ nằm trọn bên trong; khi lớn hơn, sơ đồ luôn phủ kín trục đó và không thể bị kéo ra khỏi màn hình.
+- **Pinch-to-Zoom quanh tâm hai ngón:** Giới hạn `scale ∈ [0.8 * fitScale, 5.0 * fitScale]`. Với `previousCentroid` (`calculateCentroid(useCurrent = false)`), `panDelta` và `zoomFactor`:
+  - `newScale = (scale * zoomFactor).coerceIn(minScale, maxScale)`
+  - `anchor = (previousCentroid - offset) / scale`
+  - `rawOffset = (previousCentroid + panDelta) - anchor * newScale`
+  - Sau đó kẹp độc lập X/Y; nếu một trục chạm biên, `newScale` vẫn cập nhật mượt và trục còn lại giữ nguyên điểm neo.
+- **Nhận dạng cử chỉ hợp nhất (`SeatMapGestureDetector`):** Dùng **một `awaitEachGesture` duy nhất** kiểm tra cả lượt `Main` và `Final` để tách bạch hai nhánh: nhánh Pan/Pinch chỉ cập nhật camera, còn nhánh Tap chỉ chuyển tọa độ và gọi `SeatHitTester` khi duy nhất 1 ngón, không vượt `touchSlop` và không bị tiêu thụ (loại bỏ tap ảo khi hai ngón dưới `touchSlop` nhấc theo thứ tự FIFO hoặc LIFO).
+- **Hit-testing trong không gian world (`SeatHitTester`):** Dùng chung `ViewportState.visibleWorldRect(canvasWidth, canvasHeight)` và điều kiện `rect.overlaps(visibleWorld)` với lớp vẽ Canvas để loại hoàn toàn các ghế đang khuất ngoài biên khỏi tập ứng viên (trong khi ghế còn hiển thị một phần vẫn nhận chạm hợp lệ). Chuyển điểm chạm sang world qua `ViewportState.screenToWorld` rồi kiểm tra trên `HallGeometry.seatGeometries` với dung sai `SEAT_GAP / 2` (`3f`), ưu tiên bình phương khoảng cách tới biên `Rect` gốc nhỏ nhất (bằng `0` trên toàn bộ bề rộng ghế kể cả hai đầu ghế đôi `62f`), sau đó xét khoảng cách tới tâm.
+- **Phản hồi chạm một nguồn (`SeatTapFeedback`) & số ghế khi phóng lớn:** `SeatMapUiState.tapFeedback` (`None` | `EmptySpace` | `SeatHit(seatId)`) đồng bộ đồng thời dòng phản hồi tiếng Việt cố định 1 dòng ở chân trang (đặt mã ghế ở đầu dòng để chiều cao không đổi và camera không bật lại góc nhìn mặc định) và vòng nhấn `#D84315` trên Canvas. Số ghế `1..14` chỉ vẽ trên ghế `AVAILABLE` khi `SEAT_WIDTH * scale >= 24.dp` và `TextLayoutResult` đã đo vừa gọn vùng trống bên trong từng hạng ghế.
 
 ## 7. Tối ưu hóa hiệu năng
 

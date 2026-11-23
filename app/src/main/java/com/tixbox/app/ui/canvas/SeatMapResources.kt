@@ -13,6 +13,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.tixbox.app.domain.model.SeatSection
 import com.tixbox.app.geometry.HallGeometry
+import com.tixbox.app.geometry.HallLayoutEngine
 import com.tixbox.app.geometry.ScreenGeometry
 import com.tixbox.app.ui.format.PriceFormatter
 
@@ -21,25 +22,29 @@ import com.tixbox.app.ui.format.PriceFormatter
  *
  * Tác dụng:
  * Khởi tạo một lần duy nhất ngoài khối vẽ Canvas (`remember`) toàn bộ [Path], [Stroke],
- * [CornerRadius] và [TextLayoutResult] để tránh cấp phát đối tượng nặng trong vòng lặp `DrawScope`.
+ * [CornerRadius] và [TextLayoutResult] (bao gồm cả 14 nhãn số ghế `1..14` và bút vẽ vòng nhấn)
+ * để tránh cấp phát đối tượng nặng trong vòng lặp `DrawScope`.
  *
  * Đầu vào:
  * @property screenArcPath Đường cong chính của màn chiếu trong hệ tọa độ thế giới.
- * @property screenBackdropPath Dải nền phẳng trung tính ngay phía trên đường cong màn chiếu (không gradient).
+ * @property screenBackdropPath Dải nền phẳng trung tính ngay dưới đường cong màn chiếu (không gradient).
  * @property screenStroke Bút vẽ nét dày đầu bo tròn cho đường cong màn chiếu.
  * @property standardSeatStroke Bút vẽ viền tiêu chuẩn cho ghế thường còn trống.
  * @property vipSeatStroke Bút vẽ viền dày hơn tạo phân cấp trực quan cho ghế VIP còn trống.
  * @property coupleSeatStroke Bút vẽ viền cho ghế đôi liền khối còn trống.
  * @property reservedSeatStroke Bút vẽ viền mảnh nhẹ cho ghế đã đặt.
  * @property unavailableSeatStroke Bút vẽ viền nét đứt cho ghế không khả dụng.
+ * @property focusRingStroke Bút vẽ vòng nhấn màu `#D84315` quanh ghế vừa chạm.
  * @property standardCorner Bán kính bo góc cho ghế thường (đơn vị thế giới).
  * @property vipCorner Bán kính bo góc cho ghế VIP (đơn vị thế giới).
  * @property coupleCorner Bán kính bo góc cho ghế đôi (đơn vị thế giới).
+ * @property focusRingCorner Bán kính bo góc cho vòng nhấn quanh ghế vừa chạm (đơn vị thế giới).
  * @property aisleCorner Bán kính bo góc cho dải lối đi dọc (đơn vị thế giới).
  * @property detailCorner Bán kính bo góc cho thanh tựa và đệm ghế (đơn vị thế giới).
  * @property screenLabel Văn bản `MÀN CHIẾU` đã đo sẵn bằng [TextMeasurer].
  * @property rowLabels Bản đồ văn bản nhãn hàng `A–O` đã đo sẵn.
  * @property sectionLabels Bản đồ văn bản tiêu đề từng phân khu kèm giá VND đã đo sẵn.
+ * @property seatNumberLabels Bản đồ 14 nhãn số ghế `1..14` đã đo sẵn theo cỡ chữ hệ thống hiện tại.
  *
  * Đầu ra:
  * Đối tượng bộ đệm bất biến tái sử dụng xuyên suốt các khung hình vẽ Canvas.
@@ -53,14 +58,17 @@ class SeatMapResources private constructor(
     val coupleSeatStroke: Stroke,
     val reservedSeatStroke: Stroke,
     val unavailableSeatStroke: Stroke,
+    val focusRingStroke: Stroke,
     val standardCorner: CornerRadius,
     val vipCorner: CornerRadius,
     val coupleCorner: CornerRadius,
+    val focusRingCorner: CornerRadius,
     val aisleCorner: CornerRadius,
     val detailCorner: CornerRadius,
     val screenLabel: TextLayoutResult,
     val rowLabels: Map<Char, TextLayoutResult>,
     val sectionLabels: Map<SeatSection, TextLayoutResult>,
+    val seatNumberLabels: Map<Int, TextLayoutResult>,
 ) {
     /**
      * Nhà máy khởi tạo [SeatMapResources] từ hình học phòng chiếu và chuỗi tiếng Việt.
@@ -79,8 +87,8 @@ class SeatMapResources private constructor(
          * Tạo bộ tài nguyên đồ họa và văn bản đã đo sẵn cho một [HallGeometry].
          *
          * Tác dụng:
-         * Đo sẵn chữ màn chiếu, nhãn hàng A–O và tiêu đề ba phân khu kèm giá vé,
-         * đồng thời tạo trước các [Path] màn chiếu và [Stroke] ghế.
+         * Đo sẵn chữ màn chiếu, nhãn hàng A–O, tiêu đề ba phân khu kèm giá vé và 14 nhãn số ghế `1..14`,
+         * đồng thời tạo trước các [Path] màn chiếu và [Stroke] ghế cùng vòng nhấn.
          *
          * Đầu vào:
          * @param geometry Hình học phòng chiếu chứa tọa độ màn chiếu và danh sách hàng/phân khu.
@@ -115,6 +123,12 @@ class SeatMapResources private constructor(
                 fontSize = 11.sp,
                 letterSpacing = 0.sp,
             )
+            val seatNumberStyle = TextStyle(
+                fontFamily = FontFamily.Default,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 9.sp,
+                letterSpacing = 0.sp,
+            )
 
             val measuredScreen = textMeasurer.measure(text = screenLabelText, style = screenStyle)
             val measuredRows = geometry.rowAnchors.associate { anchor ->
@@ -127,6 +141,9 @@ class SeatMapResources private constructor(
                 val title = sectionNames.getValue(section)
                 val price = PriceFormatter.formatVnd(section.category.defaultPriceVnd)
                 textMeasurer.measure(text = "$title · $price", style = sectionStyle)
+            }
+            val measuredSeatNumbers = (1..HallLayoutEngine.TOTAL_COLUMNS).associateWith { number ->
+                textMeasurer.measure(text = number.toString(), style = seatNumberStyle)
             }
 
             return SeatMapResources(
@@ -141,14 +158,17 @@ class SeatMapResources private constructor(
                     width = 1.3f,
                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.5f, 2.5f)),
                 ),
+                focusRingStroke = Stroke(width = 2.2f),
                 standardCorner = CornerRadius(5f, 5f),
                 vipCorner = CornerRadius(6f, 6f),
                 coupleCorner = CornerRadius(7f, 7f),
+                focusRingCorner = CornerRadius(8f, 8f),
                 aisleCorner = CornerRadius(4f, 4f),
                 detailCorner = CornerRadius(1.5f, 1.5f),
                 screenLabel = measuredScreen,
                 rowLabels = measuredRows,
                 sectionLabels = measuredSections,
+                seatNumberLabels = measuredSeatNumbers,
             )
         }
 

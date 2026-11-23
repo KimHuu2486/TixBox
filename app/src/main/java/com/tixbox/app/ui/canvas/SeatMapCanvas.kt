@@ -2,48 +2,84 @@ package com.tixbox.app.ui.canvas
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.tixbox.app.R
 import com.tixbox.app.domain.model.SeatSection
 import com.tixbox.app.geometry.HallGeometry
+import com.tixbox.app.geometry.SeatHitTester
+import com.tixbox.app.geometry.ViewportBounds
 import com.tixbox.app.ui.canvas.SeatMapRenderer.renderHall
 import com.tixbox.app.ui.format.SeatLabels
 import com.tixbox.app.ui.state.SeatMapUiState
-import kotlin.math.min
+
+/** Thẻ kiểm thử cố định cho thành phần Canvas chính của sơ đồ phòng chiếu. */
+const val SEAT_MAP_CANVAS_TEST_TAG = "seat_map_canvas"
 
 /**
- * Thành phần Compose `Canvas` duy nhất hiển thị toàn bộ 192 ghế của phòng chiếu TixBox.
+ * Bộ giữ kích thước thực tế gần nhất của Canvas không gây recomposition khi cập nhật.
  *
  * Tác dụng:
- * Khởi tạo và lưu đệm [SeatMapResources] ngoài vòng vẽ, tự động tính tỷ lệ vừa khít
- * khung nhìn ban đầu (fit-to-viewport) để sơ đồ hiển thị cân đối, rõ ràng trên màn hình dọc,
- * rồi ủy quyền toàn bộ thao tác vẽ cho [SeatMapRenderer]. Không tạo Composable riêng cho từng ghế.
- * (Pan, Zoom và hit-testing sẽ được bổ sung vào thành phần này ở Phase 2.)
+ * Cho phép đồng bộ lại [ViewportBounds] khi `geometry` hoặc `bottomInsetPx` thay đổi
+ * mà không tạo thêm trạng thái kích hoạt recomposition không cần thiết.
  *
  * Đầu vào:
- * @param uiState Trạng thái hiện tại chứa danh sách 192 ghế và trạng thái hiệu lực.
- * @param geometry Hình học tọa độ thế giới đã tính sẵn bởi [com.tixbox.app.geometry.HallLayoutEngine].
- * @param modifier [Modifier] bố cục từ màn hình cha.
+ * @property value Kích thước pixel gần nhất nhận từ `onSizeChanged`.
  *
  * Đầu ra:
- * Hiển thị một bề mặt vẽ `Canvas` duy nhất chứa toàn bộ phòng chiếu, đã cắt gọn theo khung biên
- * và gắn mô tả ngữ nghĩa hỗ trợ trợ năng bằng tiếng Việt.
+ * Lưu trữ kích thước [IntSize] hiện hành của Canvas.
+ */
+private class CanvasSizeHolder(
+    var value: IntSize = IntSize.Zero,
+)
+
+/**
+ * Thành phần Compose `Canvas` duy nhất hiển thị toàn bộ 192 ghế cùng tương tác Pan, Pinch-to-Zoom và Hit-Testing.
+ *
+ * Tác dụng:
+ * Lưu đệm [SeatMapResources] ngoài vòng vẽ, cập nhật [ViewportBounds] cho [controller] chỉ khi
+ * kích thước khung nhìn thực sự đổi, gắn bộ nhận dạng cử chỉ hợp nhất [detectSeatMapGestures]
+ * tách bạch nhánh Pan/Pinch (chỉ cập nhật camera) với nhánh Tap (chỉ đổi tọa độ và gọi [SeatHitTester]
+ * khi tap hợp lệ). Thuộc tính `controller.viewport` chỉ được đọc trong pha vẽ và callback chạm
+ * để không gây recomposition trong suốt quá trình kéo/phóng.
+ *
+ * Đầu vào:
+ * @param uiState Trạng thái hiện tại chứa danh sách 192 ghế và nguồn phản hồi chạm [SeatMapUiState.tapFeedback].
+ * @param geometry Hình học tọa độ thế giới đã tính sẵn bởi [com.tixbox.app.geometry.HallLayoutEngine].
+ * @param controller [ViewportController] quản lý góc nhìn camera của sơ đồ.
+ * @param onSeatTapped Callback nhận mã ghế trúng chạm (hoặc `null` nếu chạm lối đi/vùng trống).
+ * @param modifier [Modifier] bố cục từ màn hình cha.
+ * @param bottomInsetPx Chiều cao vùng che ở cạnh dưới tính bằng pixel (mặc định `0f` ở Phase 2, dự phòng cho Bottom Sheet Phase 3).
+ *
+ * Đầu ra:
+ * Hiển thị một bề mặt vẽ `Canvas` duy nhất có hỗ trợ kéo, phóng thu quanh tâm hai ngón và chạm chọn ghế chính xác.
  */
 @Composable
 fun SeatMapCanvas(
     uiState: SeatMapUiState,
     geometry: HallGeometry,
+    controller: ViewportController,
+    onSeatTapped: (String?) -> Unit,
     modifier: Modifier = Modifier,
+    bottomInsetPx: Float = 0f,
 ) {
+    val currentOnSeatTapped by rememberUpdatedState(onSeatTapped)
+    val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
     val screenLabelText = stringResource(id = R.string.screen_label)
     val standardSectionName = stringResource(id = SeatLabels.sectionLabelRes(SeatSection.STANDARD_ZONE))
@@ -62,7 +98,14 @@ fun SeatMapCanvas(
         )
     }
 
-    val resources = remember(geometry, textMeasurer, screenLabelText, sectionNames) {
+    // Đưa fontScale vào khóa remember để đo lại số ghế và nhãn khi người dùng đổi cỡ chữ hệ thống.
+    val resources = remember(
+        geometry,
+        textMeasurer,
+        density.fontScale,
+        screenLabelText,
+        sectionNames,
+    ) {
         SeatMapResources.create(
             geometry = geometry,
             textMeasurer = textMeasurer,
@@ -71,31 +114,105 @@ fun SeatMapCanvas(
         )
     }
 
-    val viewportPaddingPx = with(LocalDensity.current) { 8.dp.toPx() }
+    val viewportPaddingPx = with(density) { 8.dp.toPx() }
+    val minSeatNumberWidthPx = with(density) { 24.dp.toPx() }
+    val sizeHolder = remember { CanvasSizeHolder() }
+
+    SideEffect {
+        val currentSize = sizeHolder.value
+        if (currentSize.width > 0 && currentSize.height > 0) {
+            buildViewportBounds(
+                canvasSize = currentSize,
+                worldBounds = geometry.worldBounds,
+                paddingPx = viewportPaddingPx,
+                bottomInsetPx = bottomInsetPx,
+            )?.let(controller::updateBounds)
+        }
+    }
 
     Canvas(
         modifier = modifier
+            .testTag(SEAT_MAP_CANVAS_TEST_TAG)
             .clipToBounds()
-            .semantics { contentDescription = canvasDescription },
+            .onSizeChanged { newSize ->
+                sizeHolder.value = newSize
+                buildViewportBounds(
+                    canvasSize = newSize,
+                    worldBounds = geometry.worldBounds,
+                    paddingPx = viewportPaddingPx,
+                    bottomInsetPx = bottomInsetPx,
+                )?.let(controller::updateBounds)
+            }
+            .semantics { contentDescription = canvasDescription }
+            .pointerInput(geometry, controller) {
+                detectSeatMapGestures(
+                    onTransform = { previousCentroid, panDelta, zoomFactor ->
+                        controller.applyTransform(
+                            previousCentroid = previousCentroid,
+                            panDelta = panDelta,
+                            zoomFactor = zoomFactor,
+                        )
+                    },
+                    onTap = { tapPosition ->
+                        if (controller.bounds == null || size.width <= 0 || size.height <= 0) {
+                            return@detectSeatMapGestures
+                        }
+                        val currentViewport = controller.viewport
+                        val visibleWorld = currentViewport.visibleWorldRect(
+                            canvasWidth = size.width.toFloat(),
+                            canvasHeight = size.height.toFloat(),
+                        )
+                        val worldPoint = currentViewport.screenToWorld(tapPosition)
+                        val hitSeat = SeatHitTester.findSeat(
+                            seatGeometries = geometry.seatGeometries,
+                            worldPoint = worldPoint,
+                            visibleWorld = visibleWorld,
+                        )
+                        currentOnSeatTapped(hitSeat?.seat?.id)
+                    },
+                )
+            },
     ) {
-        val availableWidth = (size.width - viewportPaddingPx * 2f).coerceAtLeast(1f)
-        val availableHeight = (size.height - viewportPaddingPx * 2f).coerceAtLeast(1f)
-        val worldBounds = geometry.worldBounds
-        val fitScale = min(
-            availableWidth / worldBounds.width,
-            availableHeight / worldBounds.height,
-        )
-        val offset = Offset(
-            x = (size.width - worldBounds.width * fitScale) / 2f - worldBounds.left * fitScale,
-            y = (size.height - worldBounds.height * fitScale) / 2f - worldBounds.top * fitScale,
-        )
-
+        if (controller.bounds == null) return@Canvas
         renderHall(
             geometry = geometry,
             uiState = uiState,
             resources = resources,
-            scale = fitScale,
-            offset = offset,
+            viewport = controller.viewport,
+            minSeatNumberWidthPx = minSeatNumberWidthPx,
         )
     }
+}
+
+/**
+ * Xây dựng [ViewportBounds] từ kích thước pixel hiện tại của Canvas và các phần lề.
+ *
+ * Tác dụng:
+ * Trừ lề ngoài [paddingPx] bốn phía và phần che đáy [bottomInsetPx] để xác định vùng nhìn
+ * hợp lệ `viewportRect` của sơ đồ. Trả về `null` nếu kích thước chưa hợp lệ.
+ *
+ * Đầu vào:
+ * @param canvasSize Kích thước đo được của bề mặt Canvas (pixel).
+ * @param worldBounds Khung thế giới của phòng chiếu.
+ * @param paddingPx Lề an toàn bốn phía quanh sơ đồ (pixel).
+ * @param bottomInsetPx Phần chiều cao đáy bị che bởi thành phần khác (pixel).
+ *
+ * Đầu ra:
+ * @return Thể hiện [ViewportBounds] hợp lệ hoặc `null` nếu chiều rộng/cao hữu ích không dương.
+ */
+private fun buildViewportBounds(
+    canvasSize: IntSize,
+    worldBounds: Rect,
+    paddingPx: Float,
+    bottomInsetPx: Float,
+): ViewportBounds? {
+    if (canvasSize.width <= 0 || canvasSize.height <= 0) return null
+    val left = paddingPx
+    val top = paddingPx
+    val right = (canvasSize.width.toFloat() - paddingPx).coerceAtLeast(left + 1f)
+    val bottom = (canvasSize.height.toFloat() - bottomInsetPx - paddingPx).coerceAtLeast(top + 1f)
+    return ViewportBounds(
+        worldBounds = worldBounds,
+        viewportRect = Rect(left = left, top = top, right = right, bottom = bottom),
+    )
 }

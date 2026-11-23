@@ -14,6 +14,7 @@ import com.tixbox.app.domain.model.SeatAvailability
 import com.tixbox.app.domain.model.SeatCategory
 import com.tixbox.app.geometry.HallGeometry
 import com.tixbox.app.geometry.HallLayoutEngine
+import com.tixbox.app.geometry.ViewportState
 import com.tixbox.app.ui.state.SeatMapUiState
 import com.tixbox.app.ui.theme.TixBoxColors
 
@@ -22,30 +23,33 @@ import com.tixbox.app.ui.theme.TixBoxColors
  *
  * Tác dụng:
  * Tách hoàn toàn logic đồ họa Canvas khỏi tầng dữ liệu, ViewModel và Composable màn hình.
- * Toàn bộ hình học được vẽ trong một phép biến đổi tọa độ thế giới → màn hình duy nhất
- * (`screen = world * scale + offset`), sau đó văn bản được vẽ ở tọa độ màn hình để sắc nét.
+ * Sử dụng chung [ViewportState] với bộ hit-testing cho cả pha hình học (`withTransform`)
+ * lẫn pha vẽ chữ ở tọa độ màn hình (nhãn màn chiếu, phân khu, hàng và số ghế khi phóng lớn).
  *
  * Đầu vào:
- * Không lưu trạng thái nội bộ; nhận dữ liệu hình học, trạng thái UI, tài nguyên cache
- * và tham số biến đổi viewport qua hàm [renderHall].
+ * Không lưu trạng thái nội bộ; nhận hình học, trạng thái UI, tài nguyên cache,
+ * [ViewportState] và ngưỡng kích thước hiển thị số ghế qua hàm [renderHall].
  *
  * Đầu ra:
  * Thực hiện các lệnh vẽ trực tiếp lên [DrawScope] của Compose Canvas duy nhất.
  */
 object SeatMapRenderer {
+    /** Độ mở rộng vòng nhấn `#D84315` ra ngoài mỗi cạnh ghế trong hệ tọa độ thế giới. */
+    private const val FOCUS_RING_OUTSET = 3f
+
     /**
-     * Vẽ toàn bộ phòng chiếu gồm màn chiếu, lối đi, đường phân khu, 192 ghế và các nhãn chữ.
+     * Vẽ toàn bộ phòng chiếu gồm màn chiếu, lối đi, đường phân khu, 192 ghế, vòng nhấn và các nhãn chữ.
      *
      * Tác dụng:
-     * Phối hợp hai pha vẽ: pha hình học trong không gian thế giới (có cắt lọc đối tượng
-     * nằm ngoài vùng nhìn `visibleWorld`) và pha nhãn chữ trong không gian màn hình.
+     * Phối hợp pha vẽ hình học trong tọa độ thế giới (có cắt lọc theo `visibleWorld` tính từ
+     * [ViewportState.screenToWorld]) và pha vẽ nhãn chữ trong tọa độ màn hình (tính từ [ViewportState.worldToScreen]).
      *
      * Đầu vào:
      * @param geometry Hình học đã tính sẵn của 192 ghế, lối đi, nhãn và màn chiếu.
-     * @param uiState Trạng thái UI hiện tại dùng để truy vấn trạng thái hiệu lực của từng ghế.
+     * @param uiState Trạng thái UI hiện tại cung cấp trạng thái hiệu lực ghế và [SeatMapUiState.focusedSeatId].
      * @param resources Bộ tài nguyên đồ họa và văn bản đã đo sẵn từ [SeatMapResources].
-     * @param scale Tỷ lệ phóng hiện tại áp dụng từ tọa độ thế giới sang pixel màn hình (> 0).
-     * @param offset Độ dịch chuyển tính bằng pixel màn hình để đặt gốc tọa độ thế giới.
+     * @param viewport Phép biến đổi `world ↔ screen` dùng chung với hit-testing.
+     * @param minSeatNumberWidthPx Ngưỡng bề rộng ghế tối thiểu (pixel màn hình, tương ứng `24.dp`) để bắt đầu xét vẽ số ghế.
      *
      * Đầu ra:
      * Vẽ hoàn chỉnh một khung hình sơ đồ phòng chiếu lên [DrawScope] hiện hành.
@@ -54,21 +58,15 @@ object SeatMapRenderer {
         geometry: HallGeometry,
         uiState: SeatMapUiState,
         resources: SeatMapResources,
-        scale: Float,
-        offset: Offset,
+        viewport: ViewportState,
+        minSeatNumberWidthPx: Float,
     ) {
-        if (scale <= 0f) return
-
-        val visibleWorld = Rect(
-            left = (0f - offset.x) / scale,
-            top = (0f - offset.y) / scale,
-            right = (size.width - offset.x) / scale,
-            bottom = (size.height - offset.y) / scale,
-        )
+        val visibleWorld = viewport.visibleWorldRect(canvasWidth = size.width, canvasHeight = size.height)
+        val focusedSeatId = uiState.focusedSeatId
 
         withTransform({
-            translate(left = offset.x, top = offset.y)
-            scale(scaleX = scale, scaleY = scale, pivot = Offset.Zero)
+            translate(left = viewport.offset.x, top = viewport.offset.y)
+            scale(scaleX = viewport.scale, scaleY = viewport.scale, pivot = Offset.Zero)
         }) {
             drawScreen(resources = resources)
             drawAisles(aisles = geometry.verticalAisles, aisleCorner = resources.aisleCorner)
@@ -85,15 +83,66 @@ object SeatMapRenderer {
                     availability = availability,
                     resources = resources,
                 )
+                if (item.seat.id == focusedSeatId) {
+                    drawFocusRing(rect = item.rect, resources = resources)
+                }
             }
         }
 
         drawLabelsInScreenSpace(
             geometry = geometry,
             resources = resources,
-            scale = scale,
-            offset = offset,
+            viewport = viewport,
         )
+
+        drawSeatNumbersInScreenSpace(
+            geometry = geometry,
+            uiState = uiState,
+            resources = resources,
+            viewport = viewport,
+            visibleWorld = visibleWorld,
+            minSeatNumberWidthPx = minSeatNumberWidthPx,
+        )
+    }
+
+    /**
+     * Kiểm tra một nhãn số ghế đã đo có vừa gọn trong vùng trống an toàn của ô ghế hay không.
+     *
+     * Tác dụng:
+     * Bảo đảm số ghế chỉ xuất hiện khi ghế đạt ít nhất [minSeatNumberWidthPx] (`24.dp`)
+     * đồng thời kích thước pixel thực tế của `TextLayoutResult` (có xét `fontScale` hệ thống)
+     * nằm gọn bên trong vùng trống nội bộ của từng hạng ghế mà không đè lên viền hay thanh tựa VIP.
+     *
+     * Đầu vào:
+     * @param category Hạng ghế quyết định vùng trống khả dụng bên trong khung ghế.
+     * @param scale Tỷ lệ phóng hiện tại từ tọa độ thế giới sang pixel màn hình.
+     * @param minSeatNumberWidthPx Ngưỡng bề rộng tối thiểu của một ghế đơn trên màn hình (pixel).
+     * @param labelWidthPx Chiều rộng đã đo của nhãn số ghế (pixel).
+     * @param labelHeightPx Chiều cao đã đo của nhãn số ghế (pixel).
+     *
+     * Đầu ra:
+     * @return `true` nếu số ghế vừa gọn bên trong vùng trống của ô ghế; `false` nếu cần phóng thêm.
+     */
+    internal fun fitsSeatNumber(
+        category: SeatCategory,
+        scale: Float,
+        minSeatNumberWidthPx: Float,
+        labelWidthPx: Float,
+        labelHeightPx: Float,
+    ): Boolean {
+        if (HallLayoutEngine.SEAT_WIDTH * scale < minSeatNumberWidthPx) return false
+        val innerWorldWidth = when (category) {
+            SeatCategory.STANDARD -> 20f
+            SeatCategory.VIP -> 19f
+            SeatCategory.COUPLE -> 54f
+        }
+        val innerWorldHeight = when (category) {
+            SeatCategory.STANDARD -> 19f
+            SeatCategory.VIP -> 15f
+            SeatCategory.COUPLE -> 19f
+        }
+        return labelWidthPx <= innerWorldWidth * scale &&
+            labelHeightPx <= innerWorldHeight * scale
     }
 
     /**
@@ -176,13 +225,38 @@ object SeatMapRenderer {
     }
 
     /**
+     * Vẽ vòng nhấn màu nhấn `#D84315` bao quanh ghế vừa được chạm để kiểm chứng vị trí.
+     *
+     * Tác dụng:
+     * Làm nổi bật ghế đang được phản hồi bởi [com.tixbox.app.ui.state.SeatTapFeedback.SeatHit]
+     * mà không thay đổi trạng thái khả dụng của ghế sang `SELECTED`.
+     *
+     * Đầu vào:
+     * @param rect Khung hình chữ nhật của ghế vừa chạm trong hệ tọa độ thế giới.
+     * @param resources Bộ tài nguyên cung cấp [SeatMapResources.focusRingStroke] và [SeatMapResources.focusRingCorner].
+     *
+     * Đầu ra:
+     * Vẽ viền chữ nhật bo góc mở rộng [FOCUS_RING_OUTSET] quanh ghế trên [DrawScope].
+     */
+    private fun DrawScope.drawFocusRing(
+        rect: Rect,
+        resources: SeatMapResources,
+    ) {
+        drawRoundRect(
+            color = TixBoxColors.TicketAccent,
+            topLeft = Offset(rect.left - FOCUS_RING_OUTSET, rect.top - FOCUS_RING_OUTSET),
+            size = Size(rect.width + FOCUS_RING_OUTSET * 2f, rect.height + FOCUS_RING_OUTSET * 2f),
+            cornerRadius = resources.focusRingCorner,
+            style = resources.focusRingStroke,
+        )
+    }
+
+    /**
      * Vẽ một đối tượng ghế trong hệ tọa độ thế giới, phân biệt độc lập cả loại ghế lẫn trạng thái.
      *
      * Tác dụng:
-     * Kết hợp hình dáng theo [SeatCategory] (viền tiêu chuẩn cho Thường, viền đậm + thanh tựa đầu cho VIP,
-     * thân ghế đôi hai đệm cho Couple) với mã hóa trạng thái theo [SeatAvailability]
-     * (trắng viền đen cho Còn trống, cam đỏ có dấu tích cho Đang chọn, xám có gạch ngang cho Đã đặt,
-     * xám viền nét đứt có dấu X cho Không khả dụng).
+     * Kết hợp hình dáng theo [SeatCategory] với mã hóa trạng thái theo [SeatAvailability]
+     * bằng đúng 4 màu cốt lõi của Clean Ticket.
      *
      * Đầu vào:
      * @param rect Khung hình chữ nhật của ghế trong hệ tọa độ thế giới.
@@ -284,8 +358,8 @@ object SeatMapRenderer {
      * Vẽ các chi tiết cấu trúc phân biệt hạng ghế (đệm đáy, thanh tựa đầu VIP, cặp đệm ghế đôi).
      *
      * Tác dụng:
-     * Giúp người dùng nhận diện rõ Ghế thường, Ghế VIP và Ghế đôi bằng hình học ngay cả
-     * khi ghế đã đặt hoặc khi phóng thu ở nhiều tỷ lệ khác nhau mà không cần thêm màu mới.
+     * Giúp người dùng nhận diện rõ Ghế thường, Ghế VIP và Ghế đôi bằng hình học ở mọi tỷ lệ phóng
+     * mà không cần gán thêm màu phụ.
      *
      * Đầu vào:
      * @param rect Khung hình chữ nhật của ghế trong hệ tọa độ thế giới.
@@ -311,7 +385,6 @@ object SeatMapRenderer {
 
         when (category) {
             SeatCategory.STANDARD -> {
-                // Thanh đệm đáy mảnh nhận diện dáng ghế rạp phim.
                 val barInset = 5.5f
                 drawRoundRect(
                     color = detailColor,
@@ -322,7 +395,6 @@ object SeatMapRenderer {
             }
 
             SeatCategory.VIP -> {
-                // Thanh tựa đầu nổi bật ở cạnh trên và đệm đáy dày hơn phân biệt rõ ghế VIP.
                 val crownInset = 6f
                 drawRoundRect(
                     color = detailColor,
@@ -340,7 +412,6 @@ object SeatMapRenderer {
             }
 
             SeatCategory.COUPLE -> {
-                // Hai đệm ngồi song song và vạch chia nhỏ phía dưới thể hiện sức chứa 2 người.
                 val sideInset = 6f
                 val middleGap = 6f
                 val cushionWidth = (rect.width - sideInset * 2f - middleGap) / 2f
@@ -461,14 +532,13 @@ object SeatMapRenderer {
      * Vẽ toàn bộ văn bản nhãn (màn chiếu, phân khu, chữ cái hàng A–O) theo tọa độ màn hình.
      *
      * Tác dụng:
-     * Ánh xạ các điểm neo từ tọa độ thế giới sang tọa độ pixel màn hình rồi vẽ từ [TextLayoutResult]
-     * đã đo sẵn. Tự động co nhẹ chữ khi khung nhìn nhỏ để nhãn không bao giờ chồng lên hàng ghế.
+     * Ánh xạ các điểm neo bằng [ViewportState.worldToScreen] rồi vẽ từ [TextLayoutResult] đã đo sẵn.
+     * Tự co nhẹ chữ khi khung nhìn nhỏ để nhãn không chồng lên hàng ghế.
      *
      * Đầu vào:
      * @param geometry Hình học chứa các điểm neo nhãn.
      * @param resources Bộ nhãn văn bản đã đo sẵn.
-     * @param scale Tỷ lệ phóng hiện tại từ thế giới sang màn hình.
-     * @param offset Độ dịch chuyển pixel hiện tại trên màn hình.
+     * @param viewport Phép biến đổi `world ↔ screen` hiện tại.
      *
      * Đầu ra:
      * Vẽ nhãn `MÀN CHIẾU`, 3 nhãn phân khu và 30 nhãn hàng (15 trái, 15 phải) lên [DrawScope].
@@ -476,18 +546,14 @@ object SeatMapRenderer {
     private fun DrawScope.drawLabelsInScreenSpace(
         geometry: HallGeometry,
         resources: SeatMapResources,
-        scale: Float,
-        offset: Offset,
+        viewport: ViewportState,
     ) {
         val sampleRowHeight = resources.rowLabels.values.firstOrNull()?.size?.height ?: 1
-        val textScale = (HallLayoutEngine.ROW_PITCH * scale / (sampleRowHeight * 1.55f))
+        val textScale = (HallLayoutEngine.ROW_PITCH * viewport.scale / (sampleRowHeight * 1.55f))
             .coerceIn(0.55f, 1f)
 
-        val screenLabelCenter = worldToScreen(
-            worldX = geometry.screen.centerX,
-            worldY = geometry.screen.labelY,
-            scale = scale,
-            offset = offset,
+        val screenLabelCenter = viewport.worldToScreen(
+            Offset(geometry.screen.centerX, geometry.screen.labelY),
         )
         drawCenteredText(
             layoutResult = resources.screenLabel,
@@ -500,12 +566,7 @@ object SeatMapRenderer {
         for (index in sectionAnchors.indices) {
             val anchor = sectionAnchors[index]
             val sectionText = resources.sectionLabels.getValue(anchor.section)
-            val center = worldToScreen(
-                worldX = anchor.centerX,
-                worldY = anchor.labelY,
-                scale = scale,
-                offset = offset,
-            )
+            val center = viewport.worldToScreen(Offset(anchor.centerX, anchor.labelY))
             drawCenteredText(
                 layoutResult = sectionText,
                 center = center,
@@ -518,18 +579,8 @@ object SeatMapRenderer {
         for (index in rowAnchors.indices) {
             val anchor = rowAnchors[index]
             val rowText = resources.rowLabels.getValue(anchor.rowLabel)
-            val leftCenter = worldToScreen(
-                worldX = anchor.leftX,
-                worldY = anchor.centerY,
-                scale = scale,
-                offset = offset,
-            )
-            val rightCenter = worldToScreen(
-                worldX = anchor.rightX,
-                worldY = anchor.centerY,
-                scale = scale,
-                offset = offset,
-            )
+            val leftCenter = viewport.worldToScreen(Offset(anchor.leftX, anchor.centerY))
+            val rightCenter = viewport.worldToScreen(Offset(anchor.rightX, anchor.centerY))
             drawCenteredText(
                 layoutResult = rowText,
                 center = leftCenter,
@@ -546,29 +597,69 @@ object SeatMapRenderer {
     }
 
     /**
-     * Chuyển đổi một cặp tọa độ trong hệ tọa độ thế giới sang tọa độ pixel trên màn hình.
+     * Vẽ số ghế (`1..14`) bên trong các ghế còn trống khi mức phóng đạt ngưỡng và nhãn vừa vùng trống.
      *
      * Tác dụng:
-     * Thực hiện phép biến đổi tuyến tính `screen = world * scale + offset` thống nhất với ma trận vẽ.
+     * Giữ nguyên ký hiệu `—` trên ghế `RESERVED` và `×` trên ghế `UNAVAILABLE`; chỉ vẽ số ghế
+     * trên các ô `AVAILABLE` đang nằm trong `visibleWorld` khi [fitsSeatNumber] xác nhận nhãn đã đo
+     * vừa gọn bên trong khung ghế (an toàn cả khi tăng `fontScale` hệ thống).
      *
      * Đầu vào:
-     * @param worldX Hoành độ trong hệ tọa độ thế giới.
-     * @param worldY Tung độ trong hệ tọa độ thế giới.
-     * @param scale Tỷ lệ phóng hiện tại.
-     * @param offset Độ dịch chuyển pixel trên màn hình.
+     * @param geometry Hình học 192 ghế.
+     * @param uiState Trạng thái hiện tại để kiểm tra trạng thái hiệu lực từng ghế.
+     * @param resources Bộ 14 nhãn số ghế đã đo sẵn.
+     * @param viewport Phép biến đổi `world ↔ screen` hiện tại.
+     * @param visibleWorld Khung nhìn thế giới hiện tại dùng để cắt lọc ghế ngoài màn hình.
+     * @param minSeatNumberWidthPx Ngưỡng bề rộng ghế tối thiểu (`24.dp`) tính bằng pixel.
      *
      * Đầu ra:
-     * @return Điểm [Offset] tương ứng trong hệ tọa độ màn hình (pixel).
+     * Vẽ các số ghế sắc nét căn giữa đúng vùng trống của từng ghế còn trống lên [DrawScope].
      */
-    private fun worldToScreen(
-        worldX: Float,
-        worldY: Float,
-        scale: Float,
-        offset: Offset,
-    ): Offset = Offset(
-        x = worldX * scale + offset.x,
-        y = worldY * scale + offset.y,
-    )
+    private fun DrawScope.drawSeatNumbersInScreenSpace(
+        geometry: HallGeometry,
+        uiState: SeatMapUiState,
+        resources: SeatMapResources,
+        viewport: ViewportState,
+        visibleWorld: Rect,
+        minSeatNumberWidthPx: Float,
+    ) {
+        if (HallLayoutEngine.SEAT_WIDTH * viewport.scale < minSeatNumberWidthPx) return
+
+        val seatGeometries = geometry.seatGeometries
+        for (index in seatGeometries.indices) {
+            val item = seatGeometries[index]
+            if (!item.rect.overlaps(visibleWorld)) continue
+            val seat = item.seat
+            if (uiState.effectiveAvailability(seat) != SeatAvailability.AVAILABLE) continue
+
+            val numberLayout = resources.seatNumberLabels[seat.seatNumber] ?: continue
+            if (
+                !fitsSeatNumber(
+                    category = seat.category,
+                    scale = viewport.scale,
+                    minSeatNumberWidthPx = minSeatNumberWidthPx,
+                    labelWidthPx = numberLayout.size.width.toFloat(),
+                    labelHeightPx = numberLayout.size.height.toFloat(),
+                )
+            ) {
+                continue
+            }
+
+            val verticalWorldShift = when (seat.category) {
+                SeatCategory.VIP -> 0.25f
+                SeatCategory.STANDARD, SeatCategory.COUPLE -> -1.2f
+            }
+            val center = viewport.worldToScreen(
+                Offset(item.rect.center.x, item.rect.center.y + verticalWorldShift),
+            )
+            drawCenteredText(
+                layoutResult = numberLayout,
+                center = center,
+                color = TixBoxColors.CleanInk,
+                scale = 1f,
+            )
+        }
+    }
 
     /**
      * Vẽ một [TextLayoutResult] căn giữa chính xác quanh điểm [center] trên màn hình.

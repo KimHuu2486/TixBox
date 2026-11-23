@@ -12,4 +12,8 @@
     <string name="seat_map_summary_line">Tổng %1$d ghế · Còn trống %2$d · Đã đặt %3$d · Khóa %4$d</string>
     <string name="seat_map_section_breakdown">Thường %1$d · VIP %2$d · Đôi %3$d</string>
     <string name="seat_map_canvas_description">Sơ đồ phòng chiếu gồm %1$d ghế chia ba phân khu: Ghế thường, Ghế VIP và Ghế đôi</string>
+    <string name="tap_feedback_idle">Chạm vào ghế để kiểm tra vị trí</string>
+    <string name="tap_feedback_empty">Ngoài ghế · Lối đi hoặc vùng trống</string>
+    <string name="tap_feedback_seat">%1$s · %2$s · %3$s</string>
+    <string name="tap_feedback_seat_with_reason">%1$s · %2$s · %3$s (%4$s)</string>
 </resources>

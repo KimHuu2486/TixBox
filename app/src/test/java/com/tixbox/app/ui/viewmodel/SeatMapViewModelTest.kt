@@ -4,7 +4,9 @@ import com.tixbox.app.data.MockHallRepository
 import com.tixbox.app.domain.model.SeatAvailability
 import com.tixbox.app.ui.format.PriceFormatter
 import com.tixbox.app.ui.state.SeatMapUiState
+import com.tixbox.app.ui.state.SeatTapFeedback
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -13,7 +15,8 @@ import org.junit.Test
  *
  * Tác dụng:
  * Xác minh ViewModel cung cấp đúng trạng thái ban đầu gồm 192 ghế và thông tin suất chiếu tiếng Việt,
- * logic suy dẫn trạng thái hiệu lực không biến đổi dữ liệu gốc, và hàm định dạng tiền VND chính xác.
+ * xử lý phản hồi chạm [SeatTapFeedback] từ một nguồn duy nhất mà không biến đổi dữ liệu gốc,
+ * và hàm định dạng tiền VND chính xác.
  *
  * Đầu vào:
  * Khởi tạo [SeatMapViewModel] mặc định và các trạng thái [SeatMapUiState] mẫu.
@@ -24,7 +27,7 @@ import org.junit.Test
 class SeatMapViewModelTest {
 
     /**
-     * Kiểm tra [SeatMapViewModel] khởi tạo `StateFlow` với đầy đủ 192 ghế và thống kê khớp.
+     * Kiểm tra [SeatMapViewModel] khởi tạo `StateFlow` với đầy đủ 192 ghế, thống kê khớp và `tapFeedback = None`.
      *
      * Tác dụng:
      * Xác minh nguồn dữ liệu duy nhất của màn hình sẵn sàng ngay khi mở ứng dụng
@@ -34,7 +37,7 @@ class SeatMapViewModelTest {
      * Giá trị hiện tại của [SeatMapViewModel.uiState].
      *
      * Đầu ra:
-     * Xác nhận 192 ghế, phân khu 108/70/14, danh sách chọn ban đầu rỗng và suất chiếu không rỗng.
+     * Xác nhận 192 ghế, phân khu 108/70/14, `tapFeedback == None`, danh sách chọn ban đầu rỗng và suất chiếu không rỗng.
      */
     @Test
     fun initialUiStateContains192SeatsAndConsistentCounts() {
@@ -49,9 +52,49 @@ class SeatMapViewModelTest {
             state.totalSeatCount,
             state.availableCount + state.reservedCount + state.unavailableCount,
         )
+        assertEquals(SeatTapFeedback.None, state.tapFeedback)
+        assertNull(state.focusedSeatId)
         assertTrue(state.selectedSeatIds.isEmpty())
         assertTrue(state.bookedSeatIds.isEmpty())
         assertTrue(state.showtime.movieTitle.isNotBlank())
+    }
+
+    /**
+     * Kiểm tra [SeatMapViewModel.onCanvasTapped] cập nhật đúng nguồn phản hồi [SeatTapFeedback] mà không chọn ghế.
+     *
+     * Tác dụng:
+     * Xác minh chạm trúng ghế chuyển trạng thái sang [SeatTapFeedback.SeatHit], chạm ghế khác cập nhật mã mới,
+     * chạm vùng trống (`null`) hoặc mã không tồn tại chuyển sang [SeatTapFeedback.EmptySpace] và xóa vòng nhấn,
+     * đồng thời giữ `selectedSeatIds` rỗng và không sửa `baseAvailability`.
+     *
+     * Đầu vào:
+     * Chuỗi gọi `onCanvasTapped("E5")`, `onCanvasTapped("N3")`, `onCanvasTapped(null)` và `onCanvasTapped("Z99")`.
+     *
+     * Đầu ra:
+     * Xác nhận [SeatMapUiState.tapFeedback] và [SeatMapUiState.focusedSeatId] đồng bộ ở mọi bước.
+     */
+    @Test
+    fun onCanvasTappedUpdatesSingleFeedbackSourceWithoutSelectingSeats() {
+        val viewModel = SeatMapViewModel()
+        val e5Before = viewModel.uiState.value.findSeatById("E5")!!.baseAvailability
+
+        viewModel.onCanvasTapped("E5")
+        assertEquals(SeatTapFeedback.SeatHit("E5"), viewModel.uiState.value.tapFeedback)
+        assertEquals("E5", viewModel.uiState.value.focusedSeatId)
+        assertTrue(viewModel.uiState.value.selectedSeatIds.isEmpty())
+        assertEquals(e5Before, viewModel.uiState.value.findSeatById("E5")!!.baseAvailability)
+
+        viewModel.onCanvasTapped("N3")
+        assertEquals(SeatTapFeedback.SeatHit("N3"), viewModel.uiState.value.tapFeedback)
+        assertEquals("N3", viewModel.uiState.value.focusedSeatId)
+
+        viewModel.onCanvasTapped(null)
+        assertEquals(SeatTapFeedback.EmptySpace, viewModel.uiState.value.tapFeedback)
+        assertNull(viewModel.uiState.value.focusedSeatId)
+
+        viewModel.onCanvasTapped("Z99")
+        assertEquals(SeatTapFeedback.EmptySpace, viewModel.uiState.value.tapFeedback)
+        assertNull(viewModel.uiState.value.focusedSeatId)
     }
 
     /**

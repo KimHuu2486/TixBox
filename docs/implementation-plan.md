@@ -33,21 +33,22 @@ Dự án được chia thành 5 giai đoạn độc lập, mỗi giai đoạn t�
 ## Phase 2 — Pan, Pinch-to-Zoom, chuyển đổi tọa độ và Hit-Testing
 
 ### Phạm vi công việc
-- Xây dựng `ViewportTransform` (World ↔ Screen, `zoomAndPan` quanh tâm hai ngón) và `ViewportLimits` (giới hạn biên trục X/Y, `minScale`/`maxScale`).
-- Xây dựng `ViewportController` quản lý trạng thái camera và hoạt ảnh mượt.
-- Xây dựng `SeatHitTester` kiểm tra điểm chạm trong tọa độ world với dung sai `SEAT_GAP / 2`, ưu tiên tâm gần nhất và hỗ trợ đúng bề rộng ghế đôi.
-- Gắn `detectTransformGestures` và `detectTapGestures` vào `SeatMapCanvas` (đảm bảo kéo không kích hoạt tap, thêm `clipToBounds()`).
-- Hiển thị số ghế bên trong ô ghế khi phóng to đủ lớn.
-- Bổ sung unit test cho chuyển đổi tọa độ, giữ điểm neo khi pinch, giới hạn pan và hit-testing toàn bộ 192 ghế ở nhiều góc nhìn.
+- Xây dựng `ViewportTransform` (`ViewportState` cho World ↔ Screen và `zoomAndPan` quanh tâm hai ngón; `ViewportBounds` cho giới hạn biên trục X/Y độc lập với `edgeMargin = 0f` và `scale ∈ [0.8x, 5.0x]`).
+- Xây dựng `ViewportController` quản lý trạng thái camera UI (chỉ đặt lại góc nhìn khi kích thước khung nhìn thực sự đổi; animation `animateTo` bổ sung ở Phase 3–4 cho định vị và Reset View).
+- Xây dựng `SeatHitTester` kiểm tra điểm chạm trong tọa độ world với dung sai `SEAT_GAP / 2`, ưu tiên khoảng cách tới `Rect` gốc nhỏ nhất (sau đó mới xét tâm) và hỗ trợ đúng cả hai đầu ghế đôi.
+- Xây dựng `SeatMapGestureDetector` hợp nhất trên **một `awaitEachGesture` duy nhất** (kiểm soát cả lượt `Main` và `Final`), tách bạch nhánh Pan/Pinch với nhánh Tap và chặn tap ảo khi hai ngón dưới ngưỡng `touchSlop` nhấc theo thứ tự FIFO/LIFO.
+- Hiển thị số ghế (`1..14`) trên ghế còn trống khi đạt ngưỡng `>= 24 dp` và kích thước nhãn đã đo vừa vùng trống nội bộ (tương thích `fontScale` lớn), kèm phản hồi chạm tiếng Việt từ một nguồn `SeatTapFeedback` duy nhất và vòng nhấn `#D84315`.
+- Bổ sung unit test cho đổi tọa độ, giữ điểm neo, giới hạn pan/zoom, ma trận 2.880 phép thử hit-testing trên 192 ghế và kiểm thử đa chạm + kiểm chứng ảnh thực tế (`captureToImage`) trên emulator `Pixel_9`.
 
 ### Rủi ro kỹ thuật
-- Xử lý sai ngữ nghĩa `centroid` của `detectTransformGestures` (centroid thuộc khung trước) gây lệch điểm neo khi vừa kéo vừa zoom.
-- Tràn vẽ ra ngoài vùng Canvas đè lên thanh tiêu đề nếu thiếu `clipToBounds()`.
+- Xử lý sai ngữ nghĩa `centroid` ở khung trước gây lệch điểm neo khi vừa kéo vừa zoom.
+- Dùng hai modifier cử chỉ rời rạc gây tap ảo khi hai ngón dưới `touchSlop` nhấc lần lượt.
+- Chiều cao dòng phản hồi ở chân trang thay đổi khi chạm ghế có chuỗi dài làm đổi `IntSize` của Canvas và bật lại góc nhìn mặc định.
 - Recomposition toàn màn hình khi pan/zoom nếu đọc `viewport` ngoài khối `DrawScope`.
 
 ### Tiêu chí nghiệm thu
-- Unit test toán học và hit-testing đạt 100%, bao gồm kiểm chứng sau nhiều phép Pan + Zoom.
-- Pan mượt, không thể kéo sơ đồ ra khỏi màn hình; zoom đúng tâm hai ngón và dừng tại min/max.
+- Unit test toán học và ma trận 2.880 phép thử hit-testing đạt 100%.
+- Kiểm thử cử chỉ và kiểm chứng ảnh thực tế trên emulator `Pixel_9` đạt 100% (chạm tọa độ trích từ ảnh pixel khớp footer + vòng nhấn `#D84315`; chạm 2 ghế liên tiếp giữ nguyên góc nhìn; kéo/pinch/2 ngón dưới slop FIFO & LIFO không sinh tap).
 
 ---
 
