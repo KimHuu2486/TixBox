@@ -5,6 +5,7 @@ import com.tixbox.app.data.MockHallRepository
 import com.tixbox.app.domain.model.SeatAvailability
 import com.tixbox.app.domain.model.SeatCategory
 import com.tixbox.app.ui.format.PriceFormatter
+import com.tixbox.app.ui.state.SeatFilter
 import com.tixbox.app.ui.state.SeatMapUiState
 import com.tixbox.app.ui.state.SeatTapFeedback
 import org.junit.Assert.assertEquals
@@ -344,6 +345,145 @@ class SeatMapViewModelTest {
         assertEquals(SeatAvailability.SELECTED, selectedState.effectiveAvailability(availableSeat))
         assertEquals(SeatAvailability.RESERVED, bookedState.effectiveAvailability(availableSeat))
         assertEquals(SeatAvailability.AVAILABLE, availableSeat.baseAvailability)
+    }
+
+    /**
+     * Ca P4-F1a: Bộ lọc áp dụng đúng logic `OR` trong cùng nhóm, `AND` giữa hạng ghế và trạng thái,
+     * xử lý trạng thái 0 kết quả và giữ nguyên danh sách chọn khi lọc hoặc xóa bộ lọc.
+     *
+     * Tác dụng:
+     * Xác minh số lượng ghế khớp lọc, `hiddenSelectedCount` và hành vi `clearFilter()` trên 192 ghế.
+     *
+     * Đầu vào:
+     * [SeatMapViewModel] với 1 ghế Thường được chọn, sau đó bật/tắt tổ hợp các chip hạng ghế và trạng thái.
+     *
+     * Đầu ra:
+     * Xác nhận `VIP ∪ COUPLE = 84`, `VIP ∩ SELECTED = 0` (`hiddenSelectedCount == 1`),
+     * và `clearFilter()` khôi phục `192` ghế mà không xóa ghế đã chọn.
+     */
+    @Test
+    fun filterOrWithinGroupAndAcrossGroupsAndZeroMatchState() {
+        val viewModel = SeatMapViewModel(SavedStateHandle())
+        val standardSeat = viewModel.uiState.value.seats.first {
+            it.category == SeatCategory.STANDARD && it.baseAvailability == SeatAvailability.AVAILABLE
+        }
+        viewModel.onCanvasTapped(standardSeat.id)
+        assertEquals(192, viewModel.uiState.value.matchingSeatCount)
+        assertFalse(viewModel.uiState.value.filter.isActive)
+
+        // OR trong nhóm hạng ghế: VIP hoặc Đôi = 70 + 14 = 84 ghế.
+        viewModel.toggleCategoryFilter(SeatCategory.VIP)
+        assertEquals(70, viewModel.uiState.value.matchingSeatCount)
+        assertEquals(1, viewModel.uiState.value.hiddenSelectedCount)
+
+        viewModel.toggleCategoryFilter(SeatCategory.COUPLE)
+        assertEquals(84, viewModel.uiState.value.matchingSeatCount)
+
+        // AND giữa nhóm hạng ghế và trạng thái: (VIP ∪ COUPLE) ∩ SELECTED = 0 kết quả (vì chỉ chọn Ghế thường).
+        viewModel.toggleAvailabilityFilter(SeatAvailability.SELECTED)
+        val emptyState = viewModel.uiState.value
+        assertEquals(0, emptyState.matchingSeatCount)
+        assertEquals(1, emptyState.hiddenSelectedCount)
+        assertEquals(listOf(standardSeat.id), emptyState.selectedSeatIds)
+
+        // Xóa bộ lọc khôi phục đủ 192 ghế và giữ nguyên danh sách chọn.
+        viewModel.clearFilter()
+        val cleared = viewModel.uiState.value
+        assertFalse(cleared.filter.isActive)
+        assertEquals(192, cleared.matchingSeatCount)
+        assertEquals(0, cleared.hiddenSelectedCount)
+        assertEquals(listOf(standardSeat.id), cleared.selectedSeatIds)
+    }
+
+    /**
+     * Ca P4-F1b: Ghế bị làm mờ ngoài bộ lọc chỉ xem thông tin khi chạm trên Canvas,
+     * trong khi nút xóa ghế trên Bottom Sheet vẫn bỏ chọn được ghế đang nằm ngoài bộ lọc.
+     *
+     * Tác dụng:
+     * Chống chọn/bỏ chọn nhầm ghế bị làm mờ trên Canvas nhưng vẫn bảo đảm người dùng toàn quyền
+     * gỡ ghế đã chọn từ danh sách Bottom Sheet.
+     *
+     * Đầu vào:
+     * Chọn 1 ghế Thường, giữ 1 ghế Thường trống khác, rồi bật bộ lọc chỉ hiển thị `Ghế VIP`.
+     *
+     * Đầu ra:
+     * Chạm cả hai ghế Thường bị làm mờ trên Canvas đều không thay đổi `selectedSeatIds`,
+     * nhưng gọi `removeSelectedSeat` vẫn gỡ thành công ghế Thường đang chọn.
+     */
+    @Test
+    fun dimmedSeatTapIsReadOnlyWhileSheetRemoveStillRemovesDimmedSelectedSeat() {
+        val viewModel = SeatMapViewModel(SavedStateHandle())
+        val standardAvailables = viewModel.uiState.value.seats.filter {
+            it.category == SeatCategory.STANDARD && it.baseAvailability == SeatAvailability.AVAILABLE
+        }
+        val selectedStd = standardAvailables[0]
+        val otherStd = standardAvailables[1]
+
+        viewModel.onCanvasTapped(selectedStd.id)
+        viewModel.toggleCategoryFilter(SeatCategory.VIP)
+
+        assertTrue(viewModel.uiState.value.isSeatDimmed(selectedStd))
+        assertTrue(viewModel.uiState.value.isSeatDimmed(otherStd))
+
+        // Chạm ghế Thường trống bị làm mờ → không chọn.
+        viewModel.onCanvasTapped(otherStd.id)
+        assertEquals(listOf(selectedStd.id), viewModel.uiState.value.selectedSeatIds)
+        assertEquals(SeatTapFeedback.SeatHit(otherStd.id), viewModel.uiState.value.tapFeedback)
+
+        // Chạm ghế Thường đang chọn bị làm mờ → không bỏ chọn.
+        viewModel.onCanvasTapped(selectedStd.id)
+        assertEquals(listOf(selectedStd.id), viewModel.uiState.value.selectedSeatIds)
+        assertEquals(SeatTapFeedback.SeatHit(selectedStd.id), viewModel.uiState.value.tapFeedback)
+
+        // Xóa trực tiếp từ Bottom Sheet vẫn gỡ được ghế đang nằm ngoài bộ lọc.
+        viewModel.removeSelectedSeat(selectedStd.id)
+        assertTrue(viewModel.uiState.value.selectedSeatIds.isEmpty())
+        assertEquals(0, viewModel.uiState.value.hiddenSelectedCount)
+    }
+
+    /**
+     * Ca P4-F1c: Lưu và khôi phục [SeatFilter] qua [SavedStateHandle] kèm lọc bỏ tên enum lạ/trùng.
+     *
+     * Tác dụng:
+     * Đảm bảo điều kiện lọc sống sót qua tái tạo Activity và không gây lỗi khi `Bundle` chứa tên enum cũ/lạ.
+     *
+     * Đầu vào:
+     * Hai `SavedStateHandle`: một cái do `viewModel1` ghi chuẩn và một cái chứa sẵn giá trị bẩn.
+     *
+     * Đầu ra:
+     * Xác nhận `viewModel2` khôi phục đúng tập lọc và handle bẩn được làm sạch về các enum hợp lệ.
+     */
+    @Test
+    fun savedStateHandlePersistsAndSanitizesFilterCategoriesAndAvailabilities() {
+        val handle = SavedStateHandle()
+        val viewModel1 = SeatMapViewModel(handle)
+        viewModel1.toggleCategoryFilter(SeatCategory.VIP)
+        viewModel1.toggleCategoryFilter(SeatCategory.COUPLE)
+        viewModel1.toggleAvailabilityFilter(SeatAvailability.AVAILABLE)
+
+        val viewModel2 = SeatMapViewModel(handle)
+        assertEquals(
+            SeatFilter(
+                categories = setOf(SeatCategory.VIP, SeatCategory.COUPLE),
+                availabilities = setOf(SeatAvailability.AVAILABLE),
+            ),
+            viewModel2.uiState.value.filter,
+        )
+
+        val dirtyHandle = SavedStateHandle(
+            mapOf(
+                SeatMapViewModel.KEY_FILTER_CATEGORIES to arrayListOf("VIP", "VIP", "UNKNOWN_CATEGORY"),
+                SeatMapViewModel.KEY_FILTER_AVAILABILITIES to arrayListOf("SELECTED", "BAD_STATUS"),
+            ),
+        )
+        val sanitizedVm = SeatMapViewModel(dirtyHandle)
+        assertEquals(
+            SeatFilter(
+                categories = setOf(SeatCategory.VIP),
+                availabilities = setOf(SeatAvailability.SELECTED),
+            ),
+            sanitizedVm.uiState.value.filter,
+        )
     }
 
     /**

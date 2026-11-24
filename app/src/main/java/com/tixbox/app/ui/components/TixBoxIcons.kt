@@ -115,6 +115,58 @@ object TixBoxIcons {
         }
     }
 
+    /** Biểu tượng thông tin hình tròn có chữ i để đóng/mở bảng chú thích sơ đồ. */
+    val Info: ImageVector by lazy {
+        buildStrokeIcon(name = "Info") {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 1.9f,
+                strokeLineCap = StrokeCap.Round,
+            ) {
+                moveTo(12f, 3f)
+                arcTo(9f, 9f, 0f, true, true, 11.99f, 3f)
+                moveTo(12f, 11f)
+                lineTo(12f, 16.5f)
+            }
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(12f, 7.1f)
+                arcTo(1.1f, 1.1f, 0f, true, true, 11.99f, 7.1f)
+                close()
+            }
+        }
+    }
+
+    /** Biểu tượng căn khung bốn góc để đặt lại góc nhìn vừa khít toàn phòng chiếu. */
+    val ResetView: ImageVector by lazy {
+        buildStrokeIcon(name = "ResetView") {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 1.9f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                // Bốn góc khung căn vừa màn hình.
+                moveTo(4f, 8.5f)
+                lineTo(4f, 5f)
+                lineTo(7.5f, 5f)
+                moveTo(16.5f, 5f)
+                lineTo(20f, 5f)
+                lineTo(20f, 8.5f)
+                moveTo(20f, 15.5f)
+                lineTo(20f, 19f)
+                lineTo(16.5f, 19f)
+                moveTo(7.5f, 19f)
+                lineTo(4f, 19f)
+                lineTo(4f, 15.5f)
+                // Điểm trung tâm.
+                moveTo(9.5f, 12f)
+                lineTo(14.5f, 12f)
+                moveTo(12f, 9.5f)
+                lineTo(12f, 14.5f)
+            }
+        }
+    }
+
     /**
      * Hàm tiện ích khởi tạo [ImageVector] chuẩn 24×24 dp dùng chung cho toàn bộ icon.
      *

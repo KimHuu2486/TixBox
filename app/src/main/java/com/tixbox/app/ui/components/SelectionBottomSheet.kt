@@ -27,6 +27,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -34,12 +35,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.max
+import androidx.compose.ui.unit.sp
 import com.tixbox.app.R
 import com.tixbox.app.domain.model.Seat
 import com.tixbox.app.domain.model.SeatAvailability
@@ -70,6 +74,23 @@ const val SHEET_CONFIRM_BOOKING_BUTTON_TEST_TAG = "sheet_confirm_booking_button"
 
 /** Thẻ kiểm thử cho danh sách cuộn ghế đang chọn bên trong Bottom Sheet mở rộng. */
 const val SHEET_SELECTED_LIST_TEST_TAG = "sheet_selected_list"
+
+/** Thẻ kiểm thử cho dòng thông báo có ghế đang chọn nằm ngoài bộ lọc hiện tại. */
+const val SHEET_HIDDEN_SELECTED_NOTICE_TEST_TAG = "sheet_hidden_selected_notice"
+
+/**
+ * Tạo thẻ kiểm thử cho huy hiệu `"Ngoài bộ lọc"` gắn trên dòng ghế chọn bị làm mờ.
+ *
+ * Tác dụng:
+ * Hỗ trợ kiểm thử tích hợp xác nhận ghế đang chọn vẫn hiển thị rõ trong Bottom Sheet kèm nhãn ngoài bộ lọc.
+ *
+ * Đầu vào:
+ * @param seatId Mã định danh ghế đang chọn.
+ *
+ * Đầu ra:
+ * @return Chuỗi `testTag` duy nhất cho huy hiệu ngoài bộ lọc của ghế.
+ */
+fun outOfFilterBadgeTestTag(seatId: String): String = "out_of_filter_badge_$seatId"
 
 /** Chiều cao cố định của thanh tay nắm kéo phía trên Bottom Sheet. */
 internal val SHEET_DRAG_HANDLE_HEIGHT = 20.dp
@@ -174,12 +195,14 @@ fun SheetDragHandle(modifier: Modifier = Modifier) {
  * @param uiState Trạng thái UI hiện tại đọc trực tiếp từ [com.tixbox.app.ui.viewmodel.SeatMapViewModel].
  * @param isExpanded `true` khi Bottom Sheet đang ở trạng thái mở rộng, `false` khi thu gọn.
  * @param peekContentHeight Chiều cao vùng nội dung thu gọn phía dưới tay nắm kéo (đã cố định theo `fontScale`).
+ * @param navBarBottomPadding Phần đệm cạnh dưới cho thanh điều hướng hệ thống để tránh nội dung mở rộng lộ phía sau thanh cử chỉ khi thu gọn.
  * @param maxSheetContentHeight Chiều cao tối đa cho phần nội dung mở rộng nhằm luôn chừa vùng Canvas phía trên.
  * @param onToggleExpand Callback chuyển đổi giữa trạng thái thu gọn và mở rộng của sheet.
  * @param onLocateSeat Callback định vị và làm nổi bật một ghế trên Canvas khi chạm vào mục ghế.
  * @param onRemoveSeat Callback bỏ chọn ngay lập tức một ghế từ danh sách.
  * @param onClearAll Callback bỏ chọn toàn bộ danh sách ghế đang chọn.
  * @param onConfirmBooking Callback xác nhận đặt vé giả lập cho các ghế đang chọn.
+ * @param compact `true` khi hiển thị thu gọn mật độ cho chế độ màn hình ngang (landscape).
  * @param modifier [Modifier] định vị cho toàn bộ khung nội dung sheet.
  *
  * Đầu ra:
@@ -190,14 +213,29 @@ fun SelectionBottomSheetContent(
     uiState: SeatMapUiState,
     isExpanded: Boolean,
     peekContentHeight: Dp,
+    navBarBottomPadding: Dp,
     maxSheetContentHeight: Dp,
     onToggleExpand: () -> Unit,
     onLocateSeat: (String) -> Unit,
     onRemoveSeat: (String) -> Unit,
     onClearAll: () -> Unit,
     onConfirmBooking: () -> Unit,
+    compact: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    val density = LocalDensity.current
+    val estimatedFooterHeight = with(density) {
+        val summaryRowH = max(22.dp, 16.sp.toDp() + 6.dp)
+        val buttonRowH = max(44.dp, 14.sp.toDp() + 24.dp)
+        summaryRowH + buttonRowH + (if (compact) 26.dp else 38.dp)
+    }
+    val estimatedNoticeHeight = with(density) {
+        if (uiState.hiddenSelectedCount > 0) max(28.dp, 11.sp.toDp() + 14.dp) else 0.dp
+    }
+    val remainingForStickyList =
+        maxSheetContentHeight - peekContentHeight - navBarBottomPadding - estimatedFooterHeight - estimatedNoticeHeight
+    val useUnifiedScroll = remainingForStickyList < 44.dp
+
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -209,49 +247,20 @@ fun SelectionBottomSheetContent(
             uiState = uiState,
             isExpanded = isExpanded,
             onToggleExpand = onToggleExpand,
+            compact = compact,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(peekContentHeight)
                 .padding(horizontal = 16.dp),
         )
 
-        HorizontalDivider(
-            thickness = 1.dp,
-            color = TixBoxColors.CleanNeutral,
-        )
-
-        if (uiState.selectedSeats.isEmpty()) {
-            Box(
+        if (!isExpanded && navBarBottomPadding > 0.dp) {
+            Spacer(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 20.dp),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                Text(
-                    text = stringResource(id = R.string.sheet_empty_list_message),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TixBoxColors.SecondaryInk,
-                )
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(weight = 1f, fill = false)
-                    .testTag(SHEET_SELECTED_LIST_TEST_TAG),
-                contentPadding = PaddingValues(vertical = 4.dp),
-            ) {
-                items(
-                    items = uiState.selectedSeats,
-                    key = Seat::id,
-                ) { seat ->
-                    SelectedSeatRow(
-                        seat = seat,
-                        onLocate = { onLocateSeat(seat.id) },
-                        onRemove = { onRemoveSeat(seat.id) },
-                    )
-                }
-            }
+                    .height(navBarBottomPadding)
+                    .background(TixBoxColors.CleanWhite),
+            )
         }
 
         HorizontalDivider(
@@ -259,15 +268,160 @@ fun SelectionBottomSheetContent(
             color = TixBoxColors.CleanNeutral,
         )
 
-        SelectionSheetActionFooter(
-            uiState = uiState,
-            onClearAll = onClearAll,
-            onConfirmBooking = onConfirmBooking,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-        )
+        if (useUnifiedScroll) {
+            // Chiều cao khả dụng hẹp (ví dụ ngang với cỡ chữ 200%): gộp thông báo, danh sách ghế
+            // và thanh nút hành động vào cùng một LazyColumn cuộn mượt để mọi mục và nhãn nút đều đầy đủ.
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(weight = 1f, fill = false)
+                    .testTag(SHEET_SELECTED_LIST_TEST_TAG),
+                contentPadding = PaddingValues(bottom = 4.dp),
+            ) {
+                if (uiState.hiddenSelectedCount > 0) {
+                    item(key = "sheet_hidden_notice") {
+                        HiddenSelectedNoticeBanner(hiddenCount = uiState.hiddenSelectedCount)
+                        HorizontalDivider(
+                            thickness = 1.dp,
+                            color = TixBoxColors.CleanNeutral,
+                        )
+                    }
+                }
+                if (uiState.selectedSeats.isEmpty()) {
+                    item(key = "sheet_empty_message") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            Text(
+                                text = stringResource(id = R.string.sheet_empty_list_message),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TixBoxColors.SecondaryInk,
+                            )
+                        }
+                    }
+                } else {
+                    items(
+                        items = uiState.selectedSeats,
+                        key = Seat::id,
+                    ) { seat ->
+                        SelectedSeatRow(
+                            seat = seat,
+                            isOutOfFilter = uiState.isSeatDimmed(seat),
+                            onLocate = { onLocateSeat(seat.id) },
+                            onRemove = { onRemoveSeat(seat.id) },
+                        )
+                    }
+                }
+                item(key = "sheet_action_footer") {
+                    HorizontalDivider(
+                        thickness = 1.dp,
+                        color = TixBoxColors.CleanNeutral,
+                    )
+                    SelectionSheetActionFooter(
+                        uiState = uiState,
+                        onClearAll = onClearAll,
+                        onConfirmBooking = onConfirmBooking,
+                        compact = compact,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
+            }
+        } else {
+            if (uiState.hiddenSelectedCount > 0) {
+                HiddenSelectedNoticeBanner(hiddenCount = uiState.hiddenSelectedCount)
+                HorizontalDivider(
+                    thickness = 1.dp,
+                    color = TixBoxColors.CleanNeutral,
+                )
+            }
+
+            if (uiState.selectedSeats.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = if (compact) 12.dp else 20.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    Text(
+                        text = stringResource(id = R.string.sheet_empty_list_message),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TixBoxColors.SecondaryInk,
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(weight = 1f, fill = false)
+                        .testTag(SHEET_SELECTED_LIST_TEST_TAG),
+                    contentPadding = PaddingValues(vertical = 4.dp),
+                ) {
+                    items(
+                        items = uiState.selectedSeats,
+                        key = Seat::id,
+                    ) { seat ->
+                        SelectedSeatRow(
+                            seat = seat,
+                            isOutOfFilter = uiState.isSeatDimmed(seat),
+                            onLocate = { onLocateSeat(seat.id) },
+                            onRemove = { onRemoveSeat(seat.id) },
+                        )
+                    }
+                }
+            }
+
+            HorizontalDivider(
+                thickness = 1.dp,
+                color = TixBoxColors.CleanNeutral,
+            )
+
+            SelectionSheetActionFooter(
+                uiState = uiState,
+                onClearAll = onClearAll,
+                onConfirmBooking = onConfirmBooking,
+                compact = compact,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = if (compact) 8.dp else 12.dp),
+            )
+        }
     }
+}
+
+/**
+ * Dải thông báo số lượng ghế đang chọn hiện nằm ngoài bộ lọc trên Bottom Sheet.
+ *
+ * Tác dụng:
+ * Dùng chung cho cả bố cục cố định lẫn bố cục cuộn hợp nhất của Bottom Sheet khi chiều cao hẹp.
+ *
+ * Đầu vào:
+ * @param hiddenCount Số ghế đang chọn hiện bị làm mờ ngoài điều kiện lọc.
+ *
+ * Đầu ra:
+ * Kết xuất một dòng nhắc trung tính trên nền nhạt Clean Ticket.
+ */
+@Composable
+private fun HiddenSelectedNoticeBanner(hiddenCount: Int) {
+    Text(
+        text = stringResource(
+            id = R.string.sheet_hidden_selected_notice,
+            hiddenCount,
+        ),
+        style = MaterialTheme.typography.labelSmall,
+        color = TixBoxColors.SecondaryInk,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(TixBoxColors.CleanNeutral.copy(alpha = 0.45f))
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .testTag(SHEET_HIDDEN_SELECTED_NOTICE_TEST_TAG),
+    )
 }
 
 /**
@@ -281,6 +435,7 @@ fun SelectionBottomSheetContent(
  * @param uiState Trạng thái UI hiện tại cung cấp danh sách chọn, tổng tiền và `tapFeedback`.
  * @param isExpanded Trạng thái mở/thu hiện tại của sheet để đổi biểu tượng mũi tên.
  * @param onToggleExpand Callback khi bấm nút mở rộng/thu gọn.
+ * @param compact `true` khi hiển thị thu gọn mật độ ở chế độ ngang.
  * @param modifier [Modifier] định vị khối tóm tắt.
  *
  * Đầu ra:
@@ -291,6 +446,7 @@ private fun SelectionSheetPeekHeader(
     uiState: SeatMapUiState,
     isExpanded: Boolean,
     onToggleExpand: () -> Unit,
+    compact: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val summaryText = if (uiState.selectedSeats.isEmpty()) {
@@ -313,6 +469,7 @@ private fun SelectionSheetPeekHeader(
         is SeatTapFeedback.SeatHit -> TixBoxColors.CleanInk
         SeatTapFeedback.None, SeatTapFeedback.EmptySpace -> TixBoxColors.SecondaryInk
     }
+    val toggleSize = if (compact) 32.dp else 40.dp
 
     Column(
         modifier = modifier,
@@ -346,7 +503,7 @@ private fun SelectionSheetPeekHeader(
             IconButton(
                 onClick = onToggleExpand,
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(toggleSize)
                     .testTag(SHEET_TOGGLE_BUTTON_TEST_TAG),
             ) {
                 Icon(
@@ -359,14 +516,14 @@ private fun SelectionSheetPeekHeader(
                         },
                     ),
                     tint = TixBoxColors.CleanInk,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(if (compact) 18.dp else 20.dp),
                 )
             }
         }
 
         Text(
             text = feedbackText,
-            style = MaterialTheme.typography.bodySmall,
+            style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.Medium,
             color = feedbackColor,
             minLines = 1,
@@ -385,10 +542,12 @@ private fun SelectionSheetPeekHeader(
  *
  * Tác dụng:
  * Vẽ mẫu ghế thu nhỏ bằng đúng hàm [drawSeatGraphic] của lớp Canvas, hiển thị mã ghế, hạng ghế,
- * đơn giá và hai nút thao tác trực tiếp: định vị trên sơ đồ và xóa bỏ chọn ngay lập tức.
+ * huy hiệu `"Ngoài bộ lọc"` (nếu ghế đang bị làm mờ bởi bộ lọc), đơn giá và hai nút thao tác:
+ * định vị trên sơ đồ và xóa bỏ chọn ngay lập tức.
  *
  * Đầu vào:
  * @param seat Đối tượng ghế đang nằm trong danh sách chọn.
+ * @param isOutOfFilter `true` nếu ghế đang bị làm mờ ngoài điều kiện lọc hiện hành.
  * @param onLocate Callback định vị và phóng tới ghế trên Canvas (kích hoạt khi chạm cả hàng hoặc nút tâm ngắm).
  * @param onRemove Callback xóa ghế khỏi danh sách chọn.
  *
@@ -398,6 +557,7 @@ private fun SelectionSheetPeekHeader(
 @Composable
 private fun SelectedSeatRow(
     seat: Seat,
+    isOutOfFilter: Boolean,
     onLocate: () -> Unit,
     onRemove: () -> Unit,
 ) {
@@ -431,14 +591,35 @@ private fun SelectedSeatRow(
                 .weight(1f)
                 .padding(end = 8.dp),
         ) {
-            Text(
-                text = titleText,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = TixBoxColors.CleanInk,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = titleText,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TixBoxColors.CleanInk,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (isOutOfFilter) {
+                    Surface(
+                        shape = RoundedCornerShape(4.dp),
+                        color = TixBoxColors.CleanWhite,
+                        border = BorderStroke(width = 1.dp, color = TixBoxColors.CleanNeutral),
+                        modifier = Modifier.testTag(outOfFilterBadgeTestTag(seat.id)),
+                    ) {
+                        Text(
+                            text = stringResource(id = R.string.sheet_out_of_filter_badge),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TixBoxColors.SecondaryInk,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                        )
+                    }
+                }
+            }
             Text(
                 text = subtitleText,
                 style = MaterialTheme.typography.labelSmall,
@@ -494,6 +675,7 @@ private fun SelectedSeatRow(
  * @param uiState Trạng thái cung cấp số ghế chọn, tổng sức chứa và tổng tiền.
  * @param onClearAll Callback bỏ chọn toàn bộ ghế.
  * @param onConfirmBooking Callback xác nhận đặt vé giả lập.
+ * @param compact `true` để thu gọn khoảng cách dọc ở chế độ ngang.
  * @param modifier [Modifier] định vị khối chân hành động.
  *
  * Đầu ra:
@@ -504,12 +686,13 @@ private fun SelectionSheetActionFooter(
     uiState: SeatMapUiState,
     onClearAll: () -> Unit,
     onConfirmBooking: () -> Unit,
+    compact: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val hasSelection = uiState.selectedSeats.isNotEmpty()
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -545,6 +728,7 @@ private fun SelectionSheetActionFooter(
                 onClick = onClearAll,
                 enabled = hasSelection,
                 shape = RoundedCornerShape(10.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                 border = BorderStroke(
                     width = 1.dp,
                     color = TixBoxColors.CleanNeutral,
@@ -556,13 +740,15 @@ private fun SelectionSheetActionFooter(
                     disabledContentColor = TixBoxColors.SecondaryInk,
                 ),
                 modifier = Modifier
-                    .weight(1f)
+                    .weight(1.15f)
+                    .heightIn(min = 44.dp)
                     .testTag(SHEET_CLEAR_ALL_BUTTON_TEST_TAG),
             ) {
                 Text(
                     text = stringResource(id = R.string.sheet_clear_all_button),
                     style = MaterialTheme.typography.labelLarge,
                     maxLines = 1,
+                    softWrap = false,
                 )
             }
 
@@ -570,6 +756,7 @@ private fun SelectionSheetActionFooter(
                 onClick = onConfirmBooking,
                 enabled = hasSelection,
                 shape = RoundedCornerShape(10.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = TixBoxColors.TicketAccent,
                     contentColor = TixBoxColors.CleanWhite,
@@ -577,7 +764,8 @@ private fun SelectionSheetActionFooter(
                     disabledContentColor = TixBoxColors.SecondaryInk,
                 ),
                 modifier = Modifier
-                    .weight(1.3f)
+                    .weight(1f)
+                    .heightIn(min = 44.dp)
                     .testTag(SHEET_CONFIRM_BOOKING_BUTTON_TEST_TAG),
             ) {
                 Text(
@@ -585,6 +773,7 @@ private fun SelectionSheetActionFooter(
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
+                    softWrap = false,
                 )
             }
         }
@@ -668,14 +857,15 @@ internal fun resolveTapFeedbackText(uiState: SeatMapUiState): String = when (val
             val availability = uiState.effectiveAvailability(seat)
             val categoryLabel = stringResource(id = SeatLabels.categoryLabelRes(seat.category))
             val availabilityLabel = stringResource(id = SeatLabels.availabilityLabelRes(availability))
-            val reason = when (availability) {
-                SeatAvailability.UNAVAILABLE -> seat.unavailableReason
-                SeatAvailability.RESERVED -> if (uiState.isBookedInSession(seat.id)) {
+            val reason = when {
+                uiState.isSeatDimmed(seat) -> stringResource(id = R.string.seat_dimmed_by_filter_reason)
+                availability == SeatAvailability.UNAVAILABLE -> seat.unavailableReason
+                availability == SeatAvailability.RESERVED -> if (uiState.isBookedInSession(seat.id)) {
                     stringResource(id = R.string.seat_booked_in_session_reason)
                 } else {
                     stringResource(id = R.string.seat_reserved_default_reason)
                 }
-                SeatAvailability.AVAILABLE, SeatAvailability.SELECTED -> null
+                else -> null
             }
             if (reason.isNullOrBlank()) {
                 stringResource(

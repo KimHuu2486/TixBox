@@ -130,20 +130,37 @@ class SeatMapResources private constructor(
                 letterSpacing = 0.sp,
             )
 
-            val measuredScreen = textMeasurer.measure(text = screenLabelText, style = screenStyle)
+            val measuredScreen = textMeasurer.measure(
+                text = screenLabelText,
+                style = screenStyle,
+                softWrap = false,
+                maxLines = 1,
+            )
             val measuredRows = geometry.rowAnchors.associate { anchor ->
                 anchor.rowLabel to textMeasurer.measure(
                     text = anchor.rowLabel.toString(),
                     style = rowStyle,
+                    softWrap = false,
+                    maxLines = 1,
                 )
             }
             val measuredSections = SeatSection.entries.associateWith { section ->
                 val title = sectionNames.getValue(section)
                 val price = PriceFormatter.formatVnd(section.category.defaultPriceVnd)
-                textMeasurer.measure(text = "$title · $price", style = sectionStyle)
+                textMeasurer.measure(
+                    text = "$title · $price",
+                    style = sectionStyle,
+                    softWrap = false,
+                    maxLines = 1,
+                )
             }
             val measuredSeatNumbers = (1..HallLayoutEngine.TOTAL_COLUMNS).associateWith { number ->
-                textMeasurer.measure(text = number.toString(), style = seatNumberStyle)
+                textMeasurer.measure(
+                    text = number.toString(),
+                    style = seatNumberStyle,
+                    softWrap = false,
+                    maxLines = 1,
+                )
             }
 
             return SeatMapResources(

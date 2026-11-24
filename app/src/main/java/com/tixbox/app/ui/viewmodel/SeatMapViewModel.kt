@@ -4,7 +4,9 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import com.tixbox.app.data.MockHallRepository
 import com.tixbox.app.domain.model.SeatAvailability
+import com.tixbox.app.domain.model.SeatCategory
 import com.tixbox.app.ui.state.BookingConfirmation
+import com.tixbox.app.ui.state.SeatFilter
 import com.tixbox.app.ui.state.SeatMapUiState
 import com.tixbox.app.ui.state.SeatTapFeedback
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -82,16 +84,85 @@ class SeatMapViewModel internal constructor(
             return
         }
         updateState { current ->
-            val nextSelected = when (current.effectiveAvailability(seat)) {
-                SeatAvailability.AVAILABLE -> current.selectedSeatIds + seat.id
-                SeatAvailability.SELECTED -> current.selectedSeatIds - seat.id
-                SeatAvailability.RESERVED, SeatAvailability.UNAVAILABLE -> current.selectedSeatIds
+            val nextSelected = if (current.isSeatDimmed(seat)) {
+                // Ghế bị làm mờ ngoài bộ lọc chỉ xem thông tin khi chạm, không thay đổi danh sách chọn.
+                current.selectedSeatIds
+            } else {
+                when (current.effectiveAvailability(seat)) {
+                    SeatAvailability.AVAILABLE -> current.selectedSeatIds + seat.id
+                    SeatAvailability.SELECTED -> current.selectedSeatIds - seat.id
+                    SeatAvailability.RESERVED, SeatAvailability.UNAVAILABLE -> current.selectedSeatIds
+                }
             }
             current.copy(
                 selectedSeatIds = nextSelected,
                 tapFeedback = SeatTapFeedback.SeatHit(seatId = seat.id),
             )
         }
+    }
+
+    /**
+     * Bật hoặc tắt một tiêu chí lọc theo hạng ghế mà không làm mất danh sách ghế đang chọn.
+     *
+     * Tác dụng:
+     * Cập nhật tập [SeatFilter.categories] theo quy tắc bật/tắt (toggle) và ghi bền vững vào [savedStateHandle].
+     *
+     * Đầu vào:
+     * @param category Hạng ghế cần thêm hoặc gỡ khỏi bộ lọc hiện hành.
+     *
+     * Đầu ra:
+     * Phát [uiState] mới với bộ lọc đã cập nhật và giữ nguyên `selectedSeatIds`.
+     */
+    fun toggleCategoryFilter(category: SeatCategory) {
+        updateState { current ->
+            val updatedCategories = if (category in current.filter.categories) {
+                current.filter.categories - category
+            } else {
+                current.filter.categories + category
+            }
+            current.copy(filter = current.filter.copy(categories = updatedCategories))
+        }
+    }
+
+    /**
+     * Bật hoặc tắt một tiêu chí lọc theo trạng thái hiển thị hiệu lực của ghế.
+     *
+     * Tác dụng:
+     * Cập nhật tập [SeatFilter.availabilities] theo quy tắc bật/tắt (toggle) và lưu bền vững
+     * vào [savedStateHandle] mà không thay đổi danh sách chọn.
+     *
+     * Đầu vào:
+     * @param availability Trạng thái ghế cần thêm hoặc gỡ khỏi bộ lọc hiện hành.
+     *
+     * Đầu ra:
+     * Phát [uiState] mới với bộ lọc trạng thái đã cập nhật.
+     */
+    fun toggleAvailabilityFilter(availability: SeatAvailability) {
+        updateState { current ->
+            val updatedAvailabilities = if (availability in current.filter.availabilities) {
+                current.filter.availabilities - availability
+            } else {
+                current.filter.availabilities + availability
+            }
+            current.copy(filter = current.filter.copy(availabilities = updatedAvailabilities))
+        }
+    }
+
+    /**
+     * Xóa toàn bộ điều kiện lọc đang bật để hiển thị rõ trở lại cả 192 ghế trên Canvas.
+     *
+     * Tác dụng:
+     * Đặt [SeatMapUiState.filter] về trạng thái rỗng mặc định và giữ nguyên danh sách ghế đang chọn.
+     *
+     * Đầu vào:
+     * Không nhận tham số.
+     *
+     * Đầu ra:
+     * Cập nhật [uiState] và [savedStateHandle] nếu bộ lọc hiện đang bật.
+     */
+    fun clearFilter() {
+        if (!_uiState.value.filter.isActive) return
+        updateState { it.copy(filter = SeatFilter()) }
     }
 
     /**
@@ -224,12 +295,25 @@ class SeatMapViewModel internal constructor(
             else -> SeatTapFeedback.None
         }
 
+        val rawCategories = savedStateHandle.get<ArrayList<String>>(KEY_FILTER_CATEGORIES).orEmpty()
+        val cleanCategories = rawCategories.mapNotNullTo(LinkedHashSet()) { name ->
+            SeatCategory.entries.firstOrNull { it.name == name }
+        }
+        val rawAvailabilities = savedStateHandle.get<ArrayList<String>>(KEY_FILTER_AVAILABILITIES).orEmpty()
+        val cleanAvailabilities = rawAvailabilities.mapNotNullTo(LinkedHashSet()) { name ->
+            SeatAvailability.entries.firstOrNull { it.name == name }
+        }
+
         return SeatMapUiState(
             showtime = repository.getShowtimeInfo(),
             seats = repository.getSeats(),
             tapFeedback = cleanFeedback,
             selectedSeatIds = cleanSelected,
             bookedSeatIds = cleanBooked,
+            filter = SeatFilter(
+                categories = cleanCategories,
+                availabilities = cleanAvailabilities,
+            ),
         )
     }
 
@@ -266,6 +350,8 @@ class SeatMapViewModel internal constructor(
     private fun persistState(state: SeatMapUiState) {
         savedStateHandle[KEY_SELECTED_IDS] = ArrayList(state.selectedSeatIds)
         savedStateHandle[KEY_BOOKED_IDS] = ArrayList(state.bookedSeatIds)
+        savedStateHandle[KEY_FILTER_CATEGORIES] = ArrayList(state.filter.categories.map(SeatCategory::name))
+        savedStateHandle[KEY_FILTER_AVAILABILITIES] = ArrayList(state.filter.availabilities.map(SeatAvailability::name))
         when (val feedback = state.tapFeedback) {
             SeatTapFeedback.None -> {
                 savedStateHandle[KEY_TAP_FEEDBACK_KIND] = FEEDBACK_KIND_NONE
@@ -306,6 +392,12 @@ class SeatMapViewModel internal constructor(
 
         /** Khóa lưu mã ghế của phản hồi `SeatHit` hoặc `null`. */
         internal const val KEY_TAP_FEEDBACK_SEAT_ID = "tixbox_tap_feedback_seat_id"
+
+        /** Khóa lưu `ArrayList<String>` tên enum các hạng ghế đang bật lọc. */
+        internal const val KEY_FILTER_CATEGORIES = "tixbox_filter_categories"
+
+        /** Khóa lưu `ArrayList<String>` tên enum các trạng thái ghế đang bật lọc. */
+        internal const val KEY_FILTER_AVAILABILITIES = "tixbox_filter_availabilities"
 
         internal const val FEEDBACK_KIND_NONE = "NONE"
         internal const val FEEDBACK_KIND_EMPTY = "EMPTY"

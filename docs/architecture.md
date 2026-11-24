@@ -46,33 +46,32 @@ com.tixbox.app/
 │   └── SeatHitTester.kt            # Hit-testing trong tọa độ thế giới theo Rect gốc + dung sai 3f
 ├── ui/
 │   ├── canvas/
-│   │   ├── SeatMapResources.kt     # Cache TextLayoutResult (gồm số ghế 1..14), Path, Stroke, PathEffect ngoài vòng vẽ
-│   │   ├── SeatMapRenderer.kt      # Hàm vẽ thuần trên DrawScope + drawSeatGraphic tái sử dụng cho mẫu ghế UI
+│   │   ├── SeatMapResources.kt     # Cache TextLayoutResult một dòng (gồm số ghế 1..14), Path, Stroke, PathEffect ngoài vòng vẽ
+│   │   ├── SeatMapRenderer.kt      # Hàm vẽ thuần trên DrawScope, drawSeatGraphic dùng chung, làm mờ lọc và co nhãn an toàn 200% fontScale
 │   │   ├── SeatMapGestureDetector.kt # Bộ nhận dạng cử chỉ hợp nhất trên 1 awaitEachGesture (Main + Final, hủy hoạt ảnh khi chạm)
-│   │   ├── ViewportController.kt   # Trạng thái camera UI, hoạt ảnh định vị focusOn và vòng nhấn focusPulse
+│   │   ├── ViewportController.kt   # Trạng thái camera UI, hoạt ảnh định vị focusOn, resetView và vòng nhấn focusPulse
 │   │   └── SeatMapCanvas.kt        # Compose Canvas duy nhất hiển thị 192 ghế + Pan/Zoom/Hit-testing cắt theo mép Bottom Sheet
 │   ├── components/
 │   │   ├── TixBoxIcons.kt          # Bộ biểu tượng vector nét mảnh 24 dp nội bộ theo Clean Ticket
+│   │   ├── FilterBar.kt            # Thanh chip lọc hạng ghế/trạng thái, dải lọc nổi và thẻ không có kết quả
+│   │   ├── LegendPanel.kt          # Bảng chú thích nổi 3 hạng ghế + 4 trạng thái dùng lại SeatSwatchCanvas
 │   │   └── SelectionBottomSheet.kt # Material 3 Bottom Sheet thu gọn/mở rộng, danh sách cuộn, định vị, xóa ghế, đặt vé mẫu
 │   ├── format/
 │   │   ├── PriceFormatter.kt       # Định dạng tiền tệ tiếng Việt (ví dụ: 75.000 ₫)
 │   │   └── SeatLabels.kt           # Ánh xạ enum miền sang chuỗi tiếng Việt trong strings.xml
 │   ├── screen/
-│   │   └── SeatMapScreen.kt        # Màn hình chính dùng BottomSheetScaffold đồng bộ Canvas và SelectionBottomSheet
+│   │   └── SeatMapScreen.kt        # Màn hình chính dùng BottomSheetScaffold thích ứng dọc/ngang, đồng bộ Canvas, lọc, chú thích và Sheet
 │   ├── state/
-│   │   └── SeatMapUiState.kt       # Trạng thái UI bất biến + SeatTapFeedback + BookingConfirmation
+│   │   ├── SeatFilter.kt           # Điều kiện lọc bất biến (OR trong nhóm, AND giữa hạng ghế và trạng thái)
+│   │   └── SeatMapUiState.kt       # Trạng thái UI bất biến + SeatTapFeedback + BookingConfirmation + lọc
 │   ├── theme/
 │   │   ├── Color.kt                # Bảng 4 màu cố định của Clean Ticket
 │   │   ├── Type.kt                 # Hệ thống chữ Roboto phân cấp rõ ràng
 │   │   └── Theme.kt                # Material 3 Light Theme cố định (tắt dynamicColor)
 │   └── viewmodel/
-│       └── SeatMapViewModel.kt     # ViewModel + SavedStateHandle giữ StateFlow<SeatMapUiState> dùng chung Canvas ↔ Sheet
+│       └── SeatMapViewModel.kt     # ViewModel + SavedStateHandle giữ StateFlow<SeatMapUiState> dùng chung Canvas ↔ Lọc ↔ Sheet
 └── MainActivity.kt                 # Khởi tạo TixBoxTheme, ViewModel và SeatMapScreen
 ```
-
-Các mô-đun dự kiến bổ sung ở giai đoạn tiếp theo:
-
-- `ui/components/FilterBar.kt` & `ui/components/LegendPanel.kt` (Phase 4)
 
 ## 4. Luồng dữ liệu và quyền sở hữu trạng thái
 
@@ -116,9 +115,16 @@ flowchart LR
 - **Hit-testing trong không gian world (`SeatHitTester`):** Dùng chung `ViewportState.visibleWorldRect(canvasWidth, canvasHeight)` và điều kiện `rect.overlaps(visibleWorld)` với lớp vẽ Canvas để loại hoàn toàn các ghế đang khuất ngoài biên khỏi tập ứng viên (trong khi ghế còn hiển thị một phần vẫn nhận chạm hợp lệ). Chuyển điểm chạm sang world qua `ViewportState.screenToWorld` rồi kiểm tra trên `HallGeometry.seatGeometries` với dung sai `SEAT_GAP / 2` (`3f`), ưu tiên bình phương khoảng cách tới biên `Rect` gốc nhỏ nhất (bằng `0` trên toàn bộ bề rộng ghế kể cả hai đầu ghế đôi `62f`), sau đó xét khoảng cách tới tâm.
 - **Phản hồi chạm một nguồn (`SeatTapFeedback`) & số ghế khi phóng lớn:** `SeatMapUiState.tapFeedback` (`None` | `EmptySpace` | `SeatHit(seatId)`) đồng bộ đồng thời dòng phản hồi tiếng Việt cố định 1 dòng ở chân trang (đặt mã ghế ở đầu dòng để chiều cao không đổi và camera không bật lại góc nhìn mặc định) và vòng nhấn `#D84315` trên Canvas. Số ghế `1..14` chỉ vẽ trên ghế `AVAILABLE` khi `SEAT_WIDTH * scale >= 24.dp` và `TextLayoutResult` đã đo vừa gọn vùng trống bên trong từng hạng ghế.
 
-## 7. Tối ưu hóa hiệu năng
+## 7. Chọn ghế, Bottom Sheet, Bộ lọc, Chú thích và Chế độ ngang (Phase 3–4)
+
+- **Vùng Canvas khả kiến thống nhất với Bottom Sheet:** Nội dung `BottomSheetScaffold` bỏ qua `innerPadding` đáy để chiều cao sheet thu gọn chỉ được khấu trừ đúng một lần trong `ViewportBounds` (`bottomInsetPx`). Khi sheet trượt hoặc mở rộng, chiều cao phần Canvas nhìn thấy phía trên mép thực tế của sheet (`scaffoldTopInRoot + sheetOffset - canvasTopInRoot`) chỉ được đọc trong pha vẽ (`DrawScope`), pha hit-testing (`onTap`) và pha bố cục lớp phủ (`VisibleCanvasOverlayBox`), giúp camera không bao giờ bị reset trong lúc kéo/mở/đóng sheet và loại hoàn toàn các ghế bị che phía sau sheet khỏi cả hình vẽ lẫn hit-testing. Tap rơi ngoài vùng Canvas còn nhìn thấy giữ nguyên `tapFeedback` và lựa chọn; chỉ tap vào vùng trống bên trong phần còn nhìn thấy mới cập nhật `EmptySpace`. Mọi `down` hợp lệ trên Canvas hủy ngay cả hoạt ảnh camera (`ViewportController.cancelAnimation`) lẫn yêu cầu định vị đang chờ `partialExpand()` (`PendingLocateToken`).
+- **Lưu và khôi phục trạng thái (`SavedStateHandle`):** Danh sách chọn (`ArrayList<String>`), tập ghế đã đặt trong phiên (`ArrayList<String>`), loại/mã phản hồi chạm (`String`) và bộ lọc hạng ghế/trạng thái (`ArrayList<String>`) đều lưu dưới kiểu tương thích `Bundle` và được làm sạch khi khôi phục (loại mã lạ, mã trùng, ghế vốn `RESERVED`/`UNAVAILABLE`, phần chồng lấn giữa đã đặt và đang chọn, cũng như tên enum không hợp lệ).
+- **Bộ lọc, bảng chú thích và đặt lại góc nhìn:** `SeatFilter` áp dụng `OR` trong từng nhóm và `AND` giữa hạng ghế với trạng thái. Ghế không khớp giảm độ mờ còn `alpha = 0.18f` và chuyển sang chỉ xem thông tin khi chạm trên Canvas (trong khi Bottom Sheet vẫn hiển thị huy hiệu `Ngoài bộ lọc` và cho phép xóa bình thường). `ActiveFilterBanner` và `EmptyFilterCard` nằm trong `VisibleCanvasOverlayBox`; khi chiều cao Canvas phía trên sheet mở rộng quá hẹp cho thẻ nổi (như chế độ ngang hoặc màn hình dọc hẹp ở `fontScale = 2.0`), thông báo 0 kết quả và nút `Xóa bộ lọc` tự chuyển vào `EmptyFilterInlineBar` bên trong cùng khe thanh lọc có chiều cao cố định (đặt cạnh dải chip trên màn hình rộng `>= 600 dp` hoặc thay thế tại chỗ trên màn hình hẹp) để luôn bấm được mà không làm thay đổi kích thước `SeatMapCanvas` hay reset góc nhìn đang phóng. `LegendPanel` tái sử dụng trực tiếp `SeatMapRenderer.drawSeatGraphic`. `ViewportController.resetView()` chỉ điều khiển camera về `defaultViewport()` và hủy tức thì ngay tại `down` nếu người dùng chạm giữa chừng.
+- **Thích ứng chế độ ngang và `fontScale = 2.0`:** Ở `ORIENTATION_LANDSCAPE`, màn hình chuyển sang tiêu đề một dòng, `FilterBar` co giãn chiều cao theo `fontScale`, thẻ lọc nổi góc dưới-trái và Bottom Sheet mật độ gọn (tự chuyển sang `LazyColumn` cuộn hợp nhất cho thông báo, danh sách ghế và thanh nút hành động khi chiều cao khả dụng hẹp để vẫn cuộn tới từng ghế và hiển thị đầy đủ nhãn nút trong khi vẫn chừa vùng Canvas tương tác). Lớp vẽ đo nhãn một dòng (`softWrap = false, maxLines = 1`) và tính hệ số thu riêng cho từng nhóm nhãn (nhãn hàng, màn chiếu, tiêu đề phân khu) theo kích thước khe trống thế giới thực tế mà không áp ngưỡng sàn `0.55f`, tránh chồng chữ hoàn toàn ở chế độ ngang với `fontScale = 2.0`.
+
+## 8. Tối ưu hóa hiệu năng
 
 - **Một `Canvas` duy nhất:** Không tạo 192 Composable/View cho từng ghế.
-- **Không cấp phát lặp trong `DrawScope`:** `HallGeometry`, `Path` màn chiếu, `Stroke`, `PathEffect`, `CornerRadius` và toàn bộ `TextLayoutResult` (`rememberTextMeasurer`) được khởi tạo một lần trong `remember` thông qua `SeatMapResources`.
-- **Cô lập pha đọc trạng thái (chuẩn bị cho Phase 2):** Khi gắn `ViewportController`, giá trị `scale`/`offset` sẽ chỉ được đọc bên trong khối vẽ `Canvas`, tránh kích hoạt recomposition ở mỗi khung hình kéo/phóng.
-- **Cắt vùng nhìn (Viewport Culling):** Bộ vẽ kiểm tra giao cắt với hình chữ nhật `visibleWorldRect` trước khi vẽ từng ghế để bỏ qua các đối tượng nằm ngoài màn hình khi phóng to.
+- **Không cấp phát lặp trong `DrawScope`:** `HallGeometry`, `Path` màn chiếu, `Stroke`, `PathEffect`, `CornerRadius` và toàn bộ `TextLayoutResult` (`rememberTextMeasurer`) được khởi tạo một lần ngoài vòng vẽ thông qua `SeatMapResources` và các hằng số dùng chung trong `SeatMapRenderer`.
+- **Cô lập pha đọc trạng thái:** `ViewportController.viewport`, `focusPulse` và `visibleHeightProvider` chỉ được đọc trong pha vẽ, pha bố cục lớp phủ và callback cử chỉ, tránh recomposition toàn màn hình khi kéo, phóng, chạy hoạt ảnh hoặc trượt Bottom Sheet.
+- **Cắt vùng nhìn (Viewport Culling):** Bộ vẽ kiểm tra `clipRect` theo chiều cao khả kiến phía trên Bottom Sheet và cắt lọc theo `visibleWorldRect` trước khi vẽ từng ghế để bỏ qua các đối tượng nằm ngoài màn hình hoặc bị sheet che khuất.

@@ -94,9 +94,11 @@ data class BookingConfirmation(
  * @property tapFeedback Trạng thái duy nhất của lần chạm/định vị gần nhất.
  * @property selectedSeatIds Danh sách mã ghế người dùng đang chọn theo đúng thứ tự chọn (không trùng lặp).
  * @property bookedSeatIds Tập mã ghế đã xác nhận đặt giả lập trong phiên hiện tại.
+ * @property filter Điều kiện lọc hiện hành theo hạng ghế và trạng thái hiển thị hiệu lực.
  *
  * Đầu ra:
- * Cung cấp danh sách [selectedSeats], tổng tiền [totalPriceVnd], hàm suy dẫn [effectiveAvailability]
+ * Cung cấp danh sách [selectedSeats], tổng tiền [totalPriceVnd], hàm suy dẫn [effectiveAvailability],
+ * số ghế khớp lọc [matchingSeatCount], số ghế chọn đang nằm ngoài bộ lọc [hiddenSelectedCount]
  * và các chỉ số thống kê phòng chiếu nhất quán.
  */
 data class SeatMapUiState(
@@ -105,6 +107,7 @@ data class SeatMapUiState(
     val tapFeedback: SeatTapFeedback = SeatTapFeedback.None,
     val selectedSeatIds: List<String> = emptyList(),
     val bookedSeatIds: Set<String> = emptySet(),
+    val filter: SeatFilter = SeatFilter(),
 ) {
     /** Tập tra cứu nhanh các mã ghế đang chọn với độ phức tạp O(1). */
     private val selectedSeatIdSet: Set<String> = selectedSeatIds.toHashSet()
@@ -146,6 +149,44 @@ data class SeatMapUiState(
 
     /** Số lượng đối tượng ghế đôi trong phòng chiếu. */
     val coupleSeatCount: Int = seats.count { it.category == SeatCategory.COUPLE }
+
+    /** Số lượng đối tượng ghế thỏa mãn điều kiện [filter] hiện tại (192 nếu bộ lọc không bật). */
+    val matchingSeatCount: Int = seats.count { matchesFilter(it) }
+
+    /** Số lượng ghế đang được chọn nhưng hiện nằm ngoài bộ lọc và đang bị làm mờ trên Canvas. */
+    val hiddenSelectedCount: Int = selectedSeats.count { isSeatDimmed(it) }
+
+    /**
+     * Kiểm tra một ghế có thỏa mãn điều kiện [filter] hiện hành hay không.
+     *
+     * Tác dụng:
+     * Đánh giá đối chiếu theo hạng ghế và trạng thái hiệu lực hiện tại của ghế.
+     *
+     * Đầu vào:
+     * @param seat Đối tượng ghế cần kiểm tra điều kiện lọc.
+     *
+     * Đầu ra:
+     * @return `true` nếu ghế phù hợp bộ lọc (hoặc bộ lọc đang tắt); `false` nếu nằm ngoài bộ lọc.
+     */
+    fun matchesFilter(seat: Seat): Boolean = filter.matches(
+        category = seat.category,
+        availability = effectiveAvailability(seat),
+    )
+
+    /**
+     * Kiểm tra một ghế có đang bị làm mờ do nằm ngoài bộ lọc kích hoạt hay không.
+     *
+     * Tác dụng:
+     * Dùng thống nhất cho lớp vẽ Canvas (giảm alpha), hành vi chỉ xem khi chạm và huy hiệu
+     * `"Ngoài bộ lọc"` trên Bottom Sheet.
+     *
+     * Đầu vào:
+     * @param seat Đối tượng ghế cần kiểm tra.
+     *
+     * Đầu ra:
+     * @return `true` khi bộ lọc đang bật và [seat] không thỏa mãn [filter].
+     */
+    fun isSeatDimmed(seat: Seat): Boolean = filter.isActive && !matchesFilter(seat)
 
     /**
      * Tra cứu nhanh đối tượng [Seat] theo mã định danh trong trạng thái hiện tại.

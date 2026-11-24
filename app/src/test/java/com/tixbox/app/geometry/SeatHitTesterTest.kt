@@ -413,4 +413,121 @@ class SeatHitTesterTest {
             )?.seat?.id,
         )
     }
+
+    /**
+     * Kiểm tra ở chế độ ngang với cỡ chữ hệ thống 200% (`fontScale = 2.0`), mọi nhãn Canvas
+     * (`MÀN CHIẾU`, 3 tiêu đề phân khu và 30 nhãn hàng `A–O`) đều co đúng tỷ lệ và không chồng lấn
+     * lẫn nhau, không đè đường phân cách và không đè lên bất kỳ ghế nào.
+     *
+     * Tác dụng:
+     * Khóa cứng lỗi hồi quy cũ (ngưỡng sàn `0.55f` gây chồng chữ ở chế độ ngang 200% `fontScale`)
+     * bằng kiểm chứng hình học hộp bao thực tế trên toàn bộ 192 ghế và 34 nhãn.
+     *
+     * Đầu vào:
+     * Góc nhìn mặc định ở chế độ ngang hẹp (`fitScale ≈ 0.70f`) cùng kích thước đo mô phỏng `fontScale = 2.0`
+     * (`row = 36×60 px`, `screen = 380×60 px`, `section = 640×60 px`).
+     *
+     * Đầu ra:
+     * Xác nhận không có cặp hộp bao nhãn nào giao nhau, không nhãn hàng nào chạm cột `0`/`13`,
+     * và cả 3 tiêu đề phân khu nằm gọn giữa đường phân cách ngang với các hàng `A`/`I`/`N`.
+     */
+    @Test
+    fun landscapeTwoHundredPercentFontScaleLabelsHaveZeroOverlap() {
+        val viewport = landscapeBounds.defaultViewport()
+        val scale = viewport.scale
+
+        val rowMeasuredW = 36f
+        val rowMeasuredH = 60f
+        val screenMeasuredW = 380f
+        val screenMeasuredH = 60f
+        val sectionMeasuredW = 640f
+        val sectionMeasuredH = 60f
+
+        val rowScale = SeatMapRenderer.computeRowLabelScale(
+            scale = scale,
+            maxRowLabelWidthPx = rowMeasuredW,
+            maxRowLabelHeightPx = rowMeasuredH,
+        )
+        val screenScale = SeatMapRenderer.computeScreenLabelScale(
+            scale = scale,
+            screenWorldWidth = geometry.screen.rightX - geometry.screen.leftX,
+            screenLabelWidthPx = screenMeasuredW,
+            screenLabelHeightPx = screenMeasuredH,
+        )
+        val sectionScale = SeatMapRenderer.computeSectionLabelScale(
+            scale = scale,
+            maxSectionLabelWidthPx = sectionMeasuredW,
+            maxSectionLabelHeightPx = sectionMeasuredH,
+        )
+
+        val centeredRect: (Offset, Float, Float, Float) -> Rect = { worldCenter, measuredW, measuredH, textScale ->
+            val c = viewport.worldToScreen(worldCenter)
+            val halfW = measuredW * textScale / 2f
+            val halfH = measuredH * textScale / 2f
+            Rect(c.x - halfW, c.y - halfH, c.x + halfW, c.y + halfH)
+        }
+
+        // 1. 30 nhãn hàng trái/phải không chồng nhau theo chiều dọc và không chạm bất kỳ ghế nào.
+        val leftRowBoxes = geometry.rowAnchors.map { anchor ->
+            centeredRect(Offset(anchor.leftX, anchor.centerY), rowMeasuredW, rowMeasuredH, rowScale)
+        }
+        val rightRowBoxes = geometry.rowAnchors.map { anchor ->
+            centeredRect(Offset(anchor.rightX, anchor.centerY), rowMeasuredW, rowMeasuredH, rowScale)
+        }
+        for (i in 0 until leftRowBoxes.lastIndex) {
+            assertFalse("Nhãn hàng trái $i và ${i + 1} bị chồng lấn", leftRowBoxes[i].overlaps(leftRowBoxes[i + 1]))
+            assertFalse("Nhãn hàng phải $i và ${i + 1} bị chồng lấn", rightRowBoxes[i].overlaps(rightRowBoxes[i + 1]))
+        }
+        val seatScreenRects = geometry.seatGeometries.map { viewport.worldToScreen(it.rect) }
+        for (box in leftRowBoxes + rightRowBoxes) {
+            for (seatRect in seatScreenRects) {
+                assertFalse("Nhãn hàng $box không được đè lên ghế $seatRect", box.overlaps(seatRect))
+            }
+        }
+
+        // 2. Nhãn MÀN CHIẾU nằm dưới dải màn chiếu và không chồng lên tiêu đề phân khu đầu tiên.
+        val screenLabelBox = centeredRect(
+            Offset(geometry.screen.centerX, geometry.screen.labelY),
+            screenMeasuredW,
+            screenMeasuredH,
+            screenScale,
+        )
+        val screenBackdropBottomY = viewport.worldToScreen(Offset(0f, geometry.screen.baselineY + 9f)).y
+        assertTrue(
+            "Nhãn MÀN CHIẾU (${screenLabelBox.top}) phải nằm dưới dải màn chiếu ($screenBackdropBottomY)",
+            screenLabelBox.top > screenBackdropBottomY,
+        )
+
+        // 3. Cả 3 tiêu đề phân khu nằm trong bề rộng vùng ghế, không đè MÀN CHIẾU, divider hay ghế nào.
+        val seatAreaLeftScreen = viewport.worldToScreen(Offset(HallLayoutEngine.SEAT_AREA_LEFT, 0f)).x
+        val seatAreaRightScreen = viewport.worldToScreen(
+            Offset(HallLayoutEngine.SEAT_AREA_LEFT + HallLayoutEngine.SEAT_AREA_WIDTH, 0f),
+        ).x
+        val sectionBoxes = geometry.sectionAnchors.map { anchor ->
+            anchor to centeredRect(
+                Offset(anchor.centerX, anchor.labelY),
+                sectionMeasuredW,
+                sectionMeasuredH,
+                sectionScale,
+            )
+        }
+        assertFalse(
+            "Nhãn MÀN CHIẾU không được chồng lên tiêu đề phân khu đầu tiên",
+            screenLabelBox.overlaps(sectionBoxes.first().second),
+        )
+        for ((anchor, box) in sectionBoxes) {
+            assertTrue("Tiêu đề ${anchor.section} vượt mép trái vùng ghế", box.left >= seatAreaLeftScreen)
+            assertTrue("Tiêu đề ${anchor.section} vượt mép phải vùng ghế", box.right <= seatAreaRightScreen)
+            anchor.dividerY?.let { divY ->
+                val dividerScreenY = viewport.worldToScreen(Offset(0f, divY)).y
+                assertTrue(
+                    "Tiêu đề ${anchor.section} (${box.top}) phải nằm dưới đường kẻ phân khu ($dividerScreenY)",
+                    box.top > dividerScreenY,
+                )
+            }
+            for (seatRect in seatScreenRects) {
+                assertFalse("Tiêu đề ${anchor.section} không được đè lên ghế $seatRect", box.overlaps(seatRect))
+            }
+        }
+    }
 }

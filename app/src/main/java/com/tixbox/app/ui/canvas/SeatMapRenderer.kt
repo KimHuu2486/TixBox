@@ -45,6 +45,21 @@ object SeatMapRenderer {
     /** Biên độ mở rộng tối đa của vòng nhấn lan định vị ghế trong hệ tọa độ thế giới. */
     private const val FOCUS_PULSE_MAX_EXPANSION = 12f
 
+    /** Độ mờ cố định cho các ghế nằm ngoài điều kiện lọc đang kích hoạt. */
+    internal const val DIMMED_SEAT_ALPHA = 0.18f
+
+    /** Tỷ lệ chiều cao tối đa của nhãn hàng so với `ROW_PITCH` để giữ khe hở giữa hai hàng kề nhau. */
+    private const val ROW_LABEL_MAX_HEIGHT_RATIO = 0.78f
+
+    /** Khoảng lề ngang (world units) chừa ra trong cột nhãn hàng để không chạm vào ghế cột 0 và cột 13. */
+    private const val ROW_LABEL_HORIZONTAL_MARGIN = 6f
+
+    /** Chiều cao tối đa (world units) cho nhãn `MÀN CHIẾU` nhằm tránh đè đường cong màn chiếu và tiêu đề khu Thường. */
+    internal const val SCREEN_LABEL_MAX_WORLD_HEIGHT = 20f
+
+    /** Chiều cao tối đa (world units) cho tiêu đề phân khu nhằm tránh đè đường kẻ ngang và hàng ghế phía dưới. */
+    internal const val SECTION_LABEL_MAX_WORLD_HEIGHT = 22f
+
     /** Bộ bút vẽ và bo góc dùng chung cho [drawSeatGraphic] khi vẽ cả trên sơ đồ lẫn mẫu chú giải. */
     private val sharedStandardStroke = Stroke(width = 1.5f)
     private val sharedVipStroke = Stroke(width = 2.2f)
@@ -116,10 +131,12 @@ object SeatMapRenderer {
                     val item = seatGeometries[index]
                     if (!item.rect.overlaps(visibleWorld)) continue
                     val availability = uiState.effectiveAvailability(item.seat)
+                    val seatAlpha = if (uiState.isSeatDimmed(item.seat)) DIMMED_SEAT_ALPHA else 1f
                     drawSeatGraphic(
                         rect = item.rect,
                         category = item.seat.category,
                         availability = availability,
+                        alpha = seatAlpha,
                     )
                     if (item.seat.id == focusedSeatId) {
                         drawFocusRing(
@@ -604,11 +621,96 @@ object SeatMapRenderer {
     }
 
     /**
+     * Tính hệ số thu cho nhóm nhãn ký tự hàng (`A–O`) theo bề rộng cột lề và bước dọc giữa hai hàng.
+     *
+     * Tác dụng:
+     * Không áp ngưỡng sàn cứng `0.55f` để ngay cả ở chế độ ngang với `fontScale = 2.0` (200%),
+     * nhãn hàng vẫn co vừa khít vào dải `ROW_LABEL_GUTTER` và bước hàng `ROW_PITCH` mà không chồng lên
+     * nhãn hàng kề cận hay khung ghế cột `0`/`13`.
+     *
+     * Đầu vào:
+     * @param scale Tỷ lệ phóng hiện tại từ tọa độ thế giới sang pixel màn hình.
+     * @param maxRowLabelWidthPx Chiều rộng đo được lớn nhất trong các nhãn hàng `A–O` (pixel).
+     * @param maxRowLabelHeightPx Chiều cao đo được lớn nhất trong các nhãn hàng `A–O` (pixel).
+     *
+     * Đầu ra:
+     * @return Hệ số thu trong khoảng `(0f, 1f]` áp dụng đồng nhất cho toàn bộ nhãn hàng.
+     */
+    internal fun computeRowLabelScale(
+        scale: Float,
+        maxRowLabelWidthPx: Float,
+        maxRowLabelHeightPx: Float,
+    ): Float {
+        val availHeightPx = HallLayoutEngine.ROW_PITCH * scale * ROW_LABEL_MAX_HEIGHT_RATIO
+        val availWidthPx = (HallLayoutEngine.ROW_LABEL_GUTTER - ROW_LABEL_HORIZONTAL_MARGIN) * scale
+        val byHeight = availHeightPx / maxRowLabelHeightPx.coerceAtLeast(1f)
+        val byWidth = availWidthPx / maxRowLabelWidthPx.coerceAtLeast(1f)
+        return minOf(1f, byHeight, byWidth).coerceAtLeast(0.05f)
+    }
+
+    /**
+     * Tính hệ số thu cho nhãn `MÀN CHIẾU` dựa trên khoảng không phía dưới đường cong màn chiếu.
+     *
+     * Tác dụng:
+     * Bảo đảm chữ `MÀN CHIẾU` luôn nằm trọn trong khoảng giữa dải màn chiếu và tiêu đề phân khu đầu tiên
+     * ở mọi tỷ lệ phóng và mọi mức `fontScale` hệ thống (kể cả `200%` ở chế độ ngang).
+     *
+     * Đầu vào:
+     * @param scale Tỷ lệ phóng hiện tại từ tọa độ thế giới sang pixel màn hình.
+     * @param screenWorldWidth Chiều rộng màn chiếu trong hệ tọa độ thế giới (`screen.rightX - screen.leftX`).
+     * @param screenLabelWidthPx Chiều rộng đã đo của nhãn `MÀN CHIẾU` (pixel).
+     * @param screenLabelHeightPx Chiều cao đã đo của nhãn `MÀN CHIẾU` (pixel).
+     *
+     * Đầu ra:
+     * @return Hệ số thu trong khoảng `(0f, 1f]` cho nhãn `MÀN CHIẾU`.
+     */
+    internal fun computeScreenLabelScale(
+        scale: Float,
+        screenWorldWidth: Float,
+        screenLabelWidthPx: Float,
+        screenLabelHeightPx: Float,
+    ): Float {
+        val availHeightPx = SCREEN_LABEL_MAX_WORLD_HEIGHT * scale
+        val availWidthPx = screenWorldWidth * scale * 0.90f
+        val byHeight = availHeightPx / screenLabelHeightPx.coerceAtLeast(1f)
+        val byWidth = availWidthPx / screenLabelWidthPx.coerceAtLeast(1f)
+        return minOf(1f, byHeight, byWidth).coerceAtLeast(0.05f)
+    }
+
+    /**
+     * Tính hệ số thu cho nhóm tiêu đề 3 phân khu (kèm giá vé) theo hành lang phân cách ngang.
+     *
+     * Tác dụng:
+     * Ràng buộc đồng thời chiều cao (không chạm đường kẻ ngang `dividerY` phía trên hay hàng ghế
+     * `A`/`I`/`N` phía dưới) và chiều rộng (nằm gọn trong `SEAT_AREA_WIDTH * 0.94f`) ở mọi `fontScale`.
+     *
+     * Đầu vào:
+     * @param scale Tỷ lệ phóng hiện tại từ tọa độ thế giới sang pixel màn hình.
+     * @param maxSectionLabelWidthPx Chiều rộng đo được lớn nhất trong 3 tiêu đề phân khu (pixel).
+     * @param maxSectionLabelHeightPx Chiều cao đo được lớn nhất trong 3 tiêu đề phân khu (pixel).
+     *
+     * Đầu ra:
+     * @return Hệ số thu trong khoảng `(0f, 1f]` áp dụng đồng nhất cho cả 3 tiêu đề phân khu.
+     */
+    internal fun computeSectionLabelScale(
+        scale: Float,
+        maxSectionLabelWidthPx: Float,
+        maxSectionLabelHeightPx: Float,
+    ): Float {
+        val availHeightPx = SECTION_LABEL_MAX_WORLD_HEIGHT * scale
+        val availWidthPx = HallLayoutEngine.SEAT_AREA_WIDTH * scale * 0.94f
+        val byHeight = availHeightPx / maxSectionLabelHeightPx.coerceAtLeast(1f)
+        val byWidth = availWidthPx / maxSectionLabelWidthPx.coerceAtLeast(1f)
+        return minOf(1f, byHeight, byWidth).coerceAtLeast(0.05f)
+    }
+
+    /**
      * Vẽ toàn bộ văn bản nhãn (màn chiếu, phân khu, chữ cái hàng A–O) theo tọa độ màn hình.
      *
      * Tác dụng:
-     * Ánh xạ các điểm neo bằng [ViewportState.worldToScreen] rồi vẽ từ [TextLayoutResult] đã đo sẵn.
-     * Tự co nhẹ chữ khi khung nhìn nhỏ để nhãn không chồng lên hàng ghế.
+     * Ánh xạ các điểm neo bằng [ViewportState.worldToScreen] rồi vẽ từ [TextLayoutResult] đã đo sẵn
+     * với hệ số thu độc lập cho từng nhóm nhãn ([computeScreenLabelScale], [computeSectionLabelScale],
+     * [computeRowLabelScale]) để tuyệt đối không chồng chéo kể cả khi xoay ngang với `fontScale = 2.0`.
      *
      * Đầu vào:
      * @param geometry Hình học chứa các điểm neo nhãn.
@@ -623,9 +725,36 @@ object SeatMapRenderer {
         resources: SeatMapResources,
         viewport: ViewportState,
     ) {
-        val sampleRowHeight = resources.rowLabels.values.firstOrNull()?.size?.height ?: 1
-        val textScale = (HallLayoutEngine.ROW_PITCH * viewport.scale / (sampleRowHeight * 1.55f))
-            .coerceIn(0.55f, 1f)
+        var maxRowW = 1f
+        var maxRowH = 1f
+        for (layout in resources.rowLabels.values) {
+            if (layout.size.width > maxRowW) maxRowW = layout.size.width.toFloat()
+            if (layout.size.height > maxRowH) maxRowH = layout.size.height.toFloat()
+        }
+        val rowScale = computeRowLabelScale(
+            scale = viewport.scale,
+            maxRowLabelWidthPx = maxRowW,
+            maxRowLabelHeightPx = maxRowH,
+        )
+
+        val screenScale = computeScreenLabelScale(
+            scale = viewport.scale,
+            screenWorldWidth = geometry.screen.rightX - geometry.screen.leftX,
+            screenLabelWidthPx = resources.screenLabel.size.width.toFloat(),
+            screenLabelHeightPx = resources.screenLabel.size.height.toFloat(),
+        )
+
+        var maxSectionW = 1f
+        var maxSectionH = 1f
+        for (layout in resources.sectionLabels.values) {
+            if (layout.size.width > maxSectionW) maxSectionW = layout.size.width.toFloat()
+            if (layout.size.height > maxSectionH) maxSectionH = layout.size.height.toFloat()
+        }
+        val sectionScale = computeSectionLabelScale(
+            scale = viewport.scale,
+            maxSectionLabelWidthPx = maxSectionW,
+            maxSectionLabelHeightPx = maxSectionH,
+        )
 
         val screenLabelCenter = viewport.worldToScreen(
             Offset(geometry.screen.centerX, geometry.screen.labelY),
@@ -634,7 +763,7 @@ object SeatMapRenderer {
             layoutResult = resources.screenLabel,
             center = screenLabelCenter,
             color = TixBoxColors.SecondaryInk,
-            scale = textScale,
+            scale = screenScale,
         )
 
         val sectionAnchors = geometry.sectionAnchors
@@ -646,7 +775,7 @@ object SeatMapRenderer {
                 layoutResult = sectionText,
                 center = center,
                 color = TixBoxColors.CleanInk,
-                scale = textScale,
+                scale = sectionScale,
             )
         }
 
@@ -660,13 +789,13 @@ object SeatMapRenderer {
                 layoutResult = rowText,
                 center = leftCenter,
                 color = TixBoxColors.SecondaryInk,
-                scale = textScale,
+                scale = rowScale,
             )
             drawCenteredText(
                 layoutResult = rowText,
                 center = rightCenter,
                 color = TixBoxColors.SecondaryInk,
-                scale = textScale,
+                scale = rowScale,
             )
         }
     }
@@ -727,10 +856,11 @@ object SeatMapRenderer {
             val center = viewport.worldToScreen(
                 Offset(item.rect.center.x, item.rect.center.y + verticalWorldShift),
             )
+            val seatAlpha = if (uiState.isSeatDimmed(seat)) DIMMED_SEAT_ALPHA else 1f
             drawCenteredText(
                 layoutResult = numberLayout,
                 center = center,
-                color = TixBoxColors.CleanInk,
+                color = TixBoxColors.CleanInk.copy(alpha = seatAlpha),
                 scale = 1f,
             )
         }

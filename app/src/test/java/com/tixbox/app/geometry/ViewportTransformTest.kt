@@ -471,5 +471,9 @@ class ViewportTransformTest {
             "O7.bottom=${o7Screen.bottom} phải <= ${boundsWithSheet.viewportRect.bottom} (trên mép sheet)",
             o7Screen.bottom <= boundsWithSheet.viewportRect.bottom + 0.5f,
         )
+
+        // 3. Đặt lại góc nhìn đưa camera về đúng trạng thái defaultViewport() vừa khít.
+        controller.resetView()
+        assertEquals(boundsWithSheet.defaultViewport(), controller.viewport)
     }
 }

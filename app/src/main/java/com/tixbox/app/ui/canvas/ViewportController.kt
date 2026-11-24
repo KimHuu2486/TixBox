@@ -158,6 +158,25 @@ class ViewportController(
     }
 
     /**
+     * Đưa mượt camera về góc nhìn toàn cảnh vừa khít phòng chiếu ([ViewportBounds.defaultViewport]).
+     *
+     * Tác dụng:
+     * Chỉ điều khiển góc nhìn camera bằng hoạt ảnh mượt có kẹp biên từng khung hình (và dừng ngay
+     * nếu người dùng chạm màn hình giữa chừng); không bao giờ tự xóa danh sách ghế đang chọn,
+     * bộ lọc hay trạng thái phản hồi chạm.
+     *
+     * Đầu vào:
+     * Sử dụng [bounds] hiện tại để xác định trạng thái vừa khít mặc định.
+     *
+     * Đầu ra:
+     * Chuyển mượt [viewport] về [ViewportBounds.defaultViewport] nếu [bounds] đã sẵn sàng.
+     */
+    fun resetView() {
+        val currentBounds = bounds ?: return
+        animateViewportTo(target = currentBounds.defaultViewport())
+    }
+
+    /**
      * Chạy hoạt ảnh nội suy camera từ trạng thái hiện tại đến [target] có kẹp biên ở từng khung hình.
      *
      * Tác dụng:

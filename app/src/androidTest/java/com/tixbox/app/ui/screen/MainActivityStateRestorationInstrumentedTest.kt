@@ -7,9 +7,11 @@ import android.os.Bundle
 import android.os.Parcel
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.lifecycle.HasDefaultViewModelProviderFactory
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -30,11 +32,14 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.tixbox.app.MainActivity
 import com.tixbox.app.domain.model.SeatAvailability
 import com.tixbox.app.domain.model.SeatCategory
+import com.tixbox.app.ui.components.ACTIVE_FILTER_BANNER_TEST_TAG
 import com.tixbox.app.ui.components.SHEET_CONFIRM_BOOKING_BUTTON_TEST_TAG
+import com.tixbox.app.ui.components.SHEET_SELECTED_LIST_TEST_TAG
 import com.tixbox.app.ui.components.SHEET_TOGGLE_BUTTON_TEST_TAG
 import com.tixbox.app.ui.components.SHEET_TOTAL_PRICE_TEST_TAG
 import com.tixbox.app.ui.components.selectedSeatRowTestTag
 import com.tixbox.app.ui.format.PriceFormatter
+import com.tixbox.app.ui.state.SeatFilter
 import com.tixbox.app.ui.state.SeatTapFeedback
 import com.tixbox.app.ui.viewmodel.SeatMapViewModel
 import org.junit.Assert.assertEquals
@@ -90,6 +95,8 @@ class MainActivityStateRestorationInstrumentedTest {
         composeRule.runOnIdle {
             initialViewModel.onCanvasTapped(standardSeat.id)
             initialViewModel.onCanvasTapped(coupleSeat.id)
+            initialViewModel.toggleCategoryFilter(SeatCategory.VIP)
+            initialViewModel.toggleAvailabilityFilter(SeatAvailability.AVAILABLE)
         }
         composeRule.waitForIdle()
 
@@ -100,26 +107,30 @@ class MainActivityStateRestorationInstrumentedTest {
 
         val expectedTotal = PriceFormatter.formatVnd(285_000L)
         val expectedIds = listOf(standardSeat.id, coupleSeat.id)
+        val expectedFilter = SeatFilter(
+            categories = setOf(SeatCategory.VIP),
+            availabilities = setOf(SeatAvailability.AVAILABLE),
+        )
 
         try {
             // 1. Tái tạo Activity (recreate).
             composeRule.activityRule.scenario.recreate()
             composeRule.waitForIdle()
-            assertStateRestored(expectedIds, expectedTotal)
+            assertStateRestored(expectedIds, expectedTotal, expectedFilter)
 
             // 2. Xoay sang chế độ ngang (landscape) và đợi cấu hình mới hoàn tất.
             rotateAndWait(
                 requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE,
                 expectedConfigOrientation = Configuration.ORIENTATION_LANDSCAPE,
             )
-            assertStateRestored(expectedIds, expectedTotal)
+            assertStateRestored(expectedIds, expectedTotal, expectedFilter)
 
             // 3. Xoay trở lại chế độ dọc (portrait) và đợi cấu hình mới hoàn tất.
             rotateAndWait(
                 requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT,
                 expectedConfigOrientation = Configuration.ORIENTATION_PORTRAIT,
             )
-            assertStateRestored(expectedIds, expectedTotal)
+            assertStateRestored(expectedIds, expectedTotal, expectedFilter)
         } finally {
             composeRule.activityRule.scenario.onActivity { activity ->
                 activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -129,7 +140,7 @@ class MainActivityStateRestorationInstrumentedTest {
 
     /**
      * Kiểm chứng khôi phục thực sự qua cơ chế Android `SavedStateRegistry` + `Bundle` + `Parcel`
-     * sang một owner mới hoàn toàn với `ViewModelStore` mới và `SavedStateHandle` mới ở phạm vi Phase 3.
+     * sang một owner mới hoàn toàn với `ViewModelStore` mới và `SavedStateHandle` mới.
      *
      * Tác dụng:
      * Khác với `recreate()` vốn giữ lại `ViewModelStore` trong bộ nhớ, bài test này thực thi đầy đủ
@@ -141,11 +152,11 @@ class MainActivityStateRestorationInstrumentedTest {
      * Hai thể hiện [SavedStateViewModelTestOwner] độc lập dùng chung [Application] của [MainActivity].
      *
      * Đầu ra:
-     * Xác nhận `restoredVm !== originalVm` và mọi trường Phase 3 (`selectedSeatIds`, `bookedSeatIds`,
-     * `totalPriceVnd`, `tapFeedback`) khớp 100% sau vòng tuần tự hóa `Bundle`/`Parcel`.
+     * Xác nhận `restoredVm !== originalVm` và mọi trường Phase 3–4 (`selectedSeatIds`, `bookedSeatIds`,
+     * `totalPriceVnd`, `tapFeedback`, `filter`) khớp 100% sau vòng tuần tự hóa `Bundle`/`Parcel`.
      */
     @Test
-    fun androidSavedStateRegistryRoundTripRestoresSelectionBookingTotalAndFeedbackIntoNewOwner() {
+    fun androidSavedStateRegistryRoundTripRestoresSelectionBookingTotalFeedbackAndFilterIntoNewOwner() {
         val application = composeRule.activity.application
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             val owner1 = SavedStateViewModelTestOwner(application)
@@ -163,11 +174,13 @@ class MainActivityStateRestorationInstrumentedTest {
                 it.category == SeatCategory.COUPLE && it.id != bookedSeat.id
             }
 
-            // Tạo đủ trạng thái Phase 3: ghế đã đặt trong phiên, ghế đang chọn, tổng tiền và phản hồi chạm.
+            // Tạo đủ trạng thái Phase 3 (đặt trong phiên, chọn, tổng tiền, phản hồi chạm) và Phase 4 (bộ lọc).
             originalVm.onCanvasTapped(bookedSeat.id)
             originalVm.confirmBooking()
             originalVm.onCanvasTapped(selectedStandard.id)
             originalVm.onCanvasTapped(selectedCouple.id)
+            originalVm.toggleCategoryFilter(SeatCategory.VIP)
+            originalVm.toggleAvailabilityFilter(SeatAvailability.AVAILABLE)
 
             val savedBundle = Bundle()
             owner1.saveState(savedBundle)
@@ -186,6 +199,13 @@ class MainActivityStateRestorationInstrumentedTest {
             assertEquals(listOf(selectedStandard.id, selectedCouple.id), restoredState.selectedSeatIds)
             assertEquals(285_000L, restoredState.totalPriceVnd)
             assertEquals(SeatTapFeedback.SeatHit(selectedCouple.id), restoredState.tapFeedback)
+            assertEquals(
+                SeatFilter(
+                    categories = setOf(SeatCategory.VIP),
+                    availabilities = setOf(SeatAvailability.AVAILABLE),
+                ),
+                restoredState.filter,
+            )
             owner2.destroy()
         }
     }
@@ -339,14 +359,15 @@ class MainActivityStateRestorationInstrumentedTest {
     }
 
     /**
-     * Khẳng định danh sách ghế chọn, tổng tiền và trạng thái mở rộng của Bottom Sheet vẫn đúng sau thay đổi vòng đời.
+     * Khẳng định danh sách ghế chọn, tổng tiền, bộ lọc và trạng thái mở rộng của Bottom Sheet vẫn đúng sau thay đổi vòng đời.
      *
      * Tác dụng:
-     * Tập trung các khẳng định dùng lại sau mỗi mốc `recreate()` và xoay màn hình.
+     * Tập trung các khẳng định dùng lại sau mỗi mốc `recreate()` và xoay màn hình dọc ↔ ngang.
      *
      * Đầu vào:
      * @param expectedIds Danh sách mã ghế kỳ vọng còn giữ trong `ViewModel`.
      * @param expectedTotal Chuỗi tổng tiền VND kỳ vọng trên Bottom Sheet.
+     * @param expectedFilter Điều kiện lọc [SeatFilter] kỳ vọng được bảo toàn.
      *
      * Đầu ra:
      * Ném lỗi kiểm thử nếu bất kỳ trạng thái nào bị mất hoặc sheet bị đóng ngoài ý muốn.
@@ -354,10 +375,12 @@ class MainActivityStateRestorationInstrumentedTest {
     private fun assertStateRestored(
         expectedIds: List<String>,
         expectedTotal: String,
+        expectedFilter: SeatFilter,
     ) {
         val currentViewModel = ViewModelProvider(composeRule.activity)[SeatMapViewModel::class.java]
         assertEquals(expectedIds, currentViewModel.uiState.value.selectedSeatIds)
         assertEquals(285_000L, currentViewModel.uiState.value.totalPriceVnd)
+        assertEquals(expectedFilter, currentViewModel.uiState.value.filter)
 
         val totalText = composeRule.onNodeWithTag(SHEET_TOTAL_PRICE_TEST_TAG)
             .fetchSemanticsNode()
@@ -365,7 +388,15 @@ class MainActivityStateRestorationInstrumentedTest {
             .joinToString(separator = "") { it.text }
         assertEquals(expectedTotal, totalText)
 
-        composeRule.onNodeWithTag(SHEET_CONFIRM_BOOKING_BUTTON_TEST_TAG).assertIsDisplayed()
+        composeRule.onNodeWithTag(ACTIVE_FILTER_BANNER_TEST_TAG).assertIsDisplayed()
+        composeRule.onNodeWithTag(SHEET_SELECTED_LIST_TEST_TAG)
+            .performScrollToNode(hasTestTag(selectedSeatRowTestTag(expectedIds.first())))
         composeRule.onNodeWithTag(selectedSeatRowTestTag(expectedIds.first())).assertIsDisplayed()
+        // Ở chế độ ngang chiều cao hẹp, nút Đặt vé nằm trong danh sách cuộn hợp nhất của sheet mở rộng.
+        runCatching {
+            composeRule.onNodeWithTag(SHEET_SELECTED_LIST_TEST_TAG)
+                .performScrollToNode(hasTestTag(SHEET_CONFIRM_BOOKING_BUTTON_TEST_TAG))
+        }
+        composeRule.onNodeWithTag(SHEET_CONFIRM_BOOKING_BUTTON_TEST_TAG).assertIsDisplayed()
     }
 }

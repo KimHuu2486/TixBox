@@ -18,12 +18,15 @@
     <string name="tap_feedback_seat_with_reason">%1$s · %2$s · %3$s (%4$s)</string>
     <string name="seat_reserved_default_reason">Đã có khách đặt trước</string>
     <string name="seat_booked_in_session_reason">Bạn vừa đặt ghế này</string>
+    <string name="seat_dimmed_by_filter_reason">Đang bị làm mờ bởi bộ lọc</string>
     <string name="sheet_no_selection_title">Chưa chọn ghế</string>
     <string name="sheet_selected_summary">%1$d ghế · %2$s</string>
     <string name="sheet_empty_list_message">Danh sách ghế trống. Chạm vào ghế còn trống trên sơ đồ để chọn.</string>
     <string name="sheet_seat_title_single">Ghế %1$s</string>
     <string name="sheet_seat_title_couple">Ghế đôi %1$s</string>
     <string name="sheet_couple_subtitle">%1$s · 2 chỗ</string>
+    <string name="sheet_out_of_filter_badge">Ngoài bộ lọc</string>
+    <string name="sheet_hidden_selected_notice">Có %1$d ghế đang chọn nằm ngoài bộ lọc hiện tại</string>
     <string name="sheet_total_label">Tổng tiền</string>
     <string name="sheet_total_summary_caption">Tổng tiền (%1$d ghế · %2$d chỗ)</string>
     <string name="sheet_clear_all_button">Bỏ chọn hết</string>
@@ -33,4 +36,15 @@
     <string name="sheet_locate_seat_description">Định vị ghế %1$s trên sơ đồ</string>
     <string name="sheet_remove_seat_description">Bỏ chọn ghế %1$s</string>
     <string name="booking_confirmed_message">Đặt vé thành công %1$d ghế · %2$s (giả lập)</string>
+    <string name="filter_active_banner">Đang lọc: %1$s · %2$d ghế phù hợp</string>
+    <string name="filter_clear_button">Xóa bộ lọc</string>
+    <string name="filter_empty_title">Không có ghế phù hợp</string>
+    <string name="filter_empty_subtitle">Điều kiện: %1$s</string>
+    <string name="legend_title">Chú thích sơ đồ</string>
+    <string name="legend_group_categories">Hạng ghế</string>
+    <string name="legend_group_statuses">Trạng thái</string>
+    <string name="legend_couple_capacity_label">Ghế đôi (2 chỗ)</string>
+    <string name="legend_toggle_description">Chú thích sơ đồ</string>
+    <string name="legend_close_description">Đóng bảng chú thích</string>
+    <string name="reset_view_description">Đặt lại góc nhìn</string>
 </resources>
