@@ -28,6 +28,8 @@ import com.tixbox.app.ui.canvas.SEAT_MAP_CANVAS_TEST_TAG
 import com.tixbox.app.ui.canvas.SeatMapCanvas
 import com.tixbox.app.ui.canvas.ViewportController
 import com.tixbox.app.ui.canvas.rememberViewportController
+import com.tixbox.app.ui.components.BOOKING_TICKET_CLOSE_BUTTON_TEST_TAG
+import com.tixbox.app.ui.components.BOOKING_TICKET_TEST_TAG
 import com.tixbox.app.ui.components.SHEET_CONFIRM_BOOKING_BUTTON_TEST_TAG
 import com.tixbox.app.ui.components.SHEET_TOGGLE_BUTTON_TEST_TAG
 import com.tixbox.app.ui.components.SHEET_TOTAL_PRICE_TEST_TAG
@@ -277,7 +279,7 @@ class SelectionBottomSheetInstrumentedTest {
      *
      * Đầu ra:
      * Xác nhận tổng tiền `285.000 ₫`, định vị đưa ghế hàng `O` nằm trọn trên mép sheet thu gọn,
-     * xóa 1 ghế giảm tổng tiền ngay, và `Đặt vé` chuyển ghế còn lại sang `RESERVED` kèm Snackbar.
+     * xóa 1 ghế giảm tổng tiền ngay, và `Đặt vé` chuyển ghế còn lại sang `RESERVED` kèm thẻ vé xác nhận.
      */
     @Test
     fun selectLocateBottomRowCoupleRemoveAndConfirmMockBooking() {
@@ -365,7 +367,7 @@ class SelectionBottomSheetInstrumentedTest {
         assertEquals(SeatAvailability.AVAILABLE, viewModel.uiState.value.effectiveAvailability(standardSeat.seat))
         assertEquals(PriceFormatter.formatVnd(210_000L), readNodeText(SHEET_TOTAL_PRICE_TEST_TAG))
 
-        // 5. Xác nhận đặt vé giả lập: sheet thu gọn, ghế đôi thành RESERVED, danh sách chọn rỗng, hiện Snackbar.
+        // 5. Xác nhận đặt vé giả lập: sheet thu gọn, ghế đôi thành RESERVED, danh sách chọn rỗng, hiện thẻ vé.
         composeRule.onNodeWithTag(SHEET_CONFIRM_BOOKING_BUTTON_TEST_TAG).performClick()
         composeRule.waitForIdle()
 
@@ -373,7 +375,15 @@ class SelectionBottomSheetInstrumentedTest {
         assertTrue(viewModel.uiState.value.selectedSeatIds.isEmpty())
         assertEquals(SeatAvailability.RESERVED, viewModel.uiState.value.effectiveAvailability(bottomRowCouple.seat))
         assertTrue(viewModel.uiState.value.isBookedInSession(bottomRowCouple.seat.id))
-        composeRule.onNodeWithText("Đặt vé thành công 1 ghế · 210.000 ₫ (giả lập)").assertIsDisplayed()
+        composeRule.onNodeWithTag(BOOKING_TICKET_TEST_TAG).assertIsDisplayed()
+        composeRule.onNodeWithText("Đã đặt 1 ghế · 210.000 ₫").assertIsDisplayed()
+        composeRule.onNodeWithText(bottomRowCouple.seat.id).assertIsDisplayed()
+
+        // 6. Đóng thẻ vé: thẻ biến mất, ghế vẫn ở trạng thái đã đặt.
+        composeRule.onNodeWithTag(BOOKING_TICKET_CLOSE_BUTTON_TEST_TAG).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(BOOKING_TICKET_TEST_TAG).assertDoesNotExist()
+        assertEquals(SeatAvailability.RESERVED, viewModel.uiState.value.effectiveAvailability(bottomRowCouple.seat))
     }
 
     /**

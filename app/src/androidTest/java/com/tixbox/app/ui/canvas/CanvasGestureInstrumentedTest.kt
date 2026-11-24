@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.toPixelMap
@@ -30,6 +31,7 @@ import com.tixbox.app.ui.screen.SeatMapScreen
 import com.tixbox.app.ui.screen.TAP_FEEDBACK_TEST_TAG
 import com.tixbox.app.ui.state.SeatMapUiState
 import com.tixbox.app.ui.state.SeatTapFeedback
+import com.tixbox.app.ui.theme.LightTixBoxColors
 import com.tixbox.app.ui.theme.TixBoxTheme
 import com.tixbox.app.ui.viewmodel.SeatMapViewModel
 import org.junit.Assert.assertEquals
@@ -344,11 +346,12 @@ class CanvasGestureInstrumentedTest {
      * [com.tixbox.app.geometry.SeatHitTester] trên màn hình [SeatMapScreen] thực tế.
      *
      * Đầu vào:
-     * Đặt `scale = 5f`, căn `visibleWorld.left = 277f` (khuất `E6.right = 276f`), chạm mép trái;
+     * Ép giao diện Sáng (`darkTheme = false`) để so khớp màu nhấn `#D84315`; đặt `scale = 5f`,
+     * căn `visibleWorld.left = 277f` (khuất `E6.right = 276f`), chạm mép trái;
      * sau đó dịch `15 px` sang phải để `E6` lộ `10 px` rồi chạm lại.
      *
      * Đầu ra:
-     * Khi `E6` khuất: footer hiển thị `"Ngoài ghế · Lối đi hoặc vùng trống"` và không có vòng nhấn `#D84315`.
+     * Khi `E6` khuất: footer hiển thị `"Ngoài vùng ghế"` và không có vòng nhấn `#D84315`.
      * Khi `E6` lộ một phần: footer bắt đầu bằng `"E6 ·"` và vòng nhấn `#D84315` xuất hiện ở biên trái.
      */
     @Test
@@ -357,7 +360,7 @@ class CanvasGestureInstrumentedTest {
         lateinit var controller: ViewportController
 
         composeRule.setContent {
-            TixBoxTheme {
+            TixBoxTheme(darkTheme = false) {
                 controller = rememberViewportController()
                 SeatMapScreen(
                     viewModel = viewModel,
@@ -412,7 +415,7 @@ class CanvasGestureInstrumentedTest {
         composeRule.waitForIdle()
 
         assertEquals(SeatTapFeedback.EmptySpace, viewModel.uiState.value.tapFeedback)
-        assertEquals("Ngoài ghế · Lối đi hoặc vùng trống", readNodeText(TAP_FEEDBACK_TEST_TAG))
+        assertEquals("Ngoài vùng ghế", readNodeText(TAP_FEEDBACK_TEST_TAG))
         val afterOffScreenTap = composeRule.onNodeWithTag(SEAT_MAP_CANVAS_TEST_TAG).captureToImage()
         assertNull(
             "Không được vẽ vòng nhấn khi chạm ghế khuất ngoài biên",
@@ -469,7 +472,7 @@ class CanvasGestureInstrumentedTest {
         lateinit var controller: ViewportController
 
         composeRule.setContent {
-            TixBoxTheme {
+            TixBoxTheme(darkTheme = false) {
                 controller = rememberViewportController()
                 SeatMapScreen(
                     viewModel = viewModel,
@@ -554,8 +557,8 @@ class CanvasGestureInstrumentedTest {
      * camera về góc nhìn mặc định khi chạm liên tiếp các ghế có độ dài thông báo khác nhau.
      *
      * Đầu vào:
-     * Màn hình [SeatMapScreen] sau khi phóng `> 2.2x`, chọn 2 ghế khác nhau đang nằm trong khung nhìn
-     * rồi chạm lần lượt ghế 1 và ghế 2.
+     * Màn hình [SeatMapScreen] ép giao diện Sáng (`darkTheme = false`) để so khớp màu nhấn `#D84315`,
+     * sau khi phóng `> 2.2x`, chọn 2 ghế khác nhau đang nằm trong khung nhìn rồi chạm lần lượt ghế 1 và ghế 2.
      *
      * Đầu ra:
      * Xác nhận footer đổi mã đầu dòng tương ứng, `scale`/`offset`/`canvasSize` không đổi,
@@ -567,7 +570,7 @@ class CanvasGestureInstrumentedTest {
         lateinit var controller: ViewportController
 
         composeRule.setContent {
-            TixBoxTheme {
+            TixBoxTheme(darkTheme = false) {
                 controller = rememberViewportController()
                 SeatMapScreen(
                     viewModel = viewModel,
@@ -829,8 +832,8 @@ class CanvasGestureInstrumentedTest {
      * Quét mảng pixel của [image] để tìm khung hình chữ nhật của một ghế Còn trống đang vẽ thực tế.
      *
      * Tác dụng:
-     * Xác định vị trí ghế hoàn toàn độc lập từ dữ liệu pixel (`#171717` viền bao quanh nền `#FFFFFF`),
-     * không sử dụng bất kỳ tọa độ nào tính từ `ViewportState` hay `HallGeometry`.
+     * Xác định vị trí ghế hoàn toàn độc lập từ dữ liệu pixel (viền màu hạng ghế của bảng màu Sáng bao quanh
+     * ruột cùng tông), không sử dụng bất kỳ tọa độ nào tính từ `ViewportState` hay `HallGeometry`.
      *
      * Đầu vào:
      * @param image Ảnh chụp bề mặt Canvas trước khi chạm.
@@ -863,7 +866,7 @@ class CanvasGestureInstrumentedTest {
         for (y in marginY until (height - marginY)) {
             for (x in marginX until (width - marginX)) {
                 val startIdx = y * width + x
-                if (visited[startIdx] || !isDarkInkPixel(pixelMap, x, y)) continue
+                if (visited[startIdx] || !isSeatOutlinePixel(pixelMap, x, y)) continue
 
                 var head = 0
                 var tail = 0
@@ -888,28 +891,28 @@ class CanvasGestureInstrumentedTest {
 
                     if (cx > 0) {
                         val next = current - 1
-                        if (!visited[next] && isDarkInkPixel(pixelMap, cx - 1, cy)) {
+                        if (!visited[next] && isSeatOutlinePixel(pixelMap, cx - 1, cy)) {
                             visited[next] = true
                             queue[tail++] = next
                         }
                     }
                     if (cx + 1 < width) {
                         val next = current + 1
-                        if (!visited[next] && isDarkInkPixel(pixelMap, cx + 1, cy)) {
+                        if (!visited[next] && isSeatOutlinePixel(pixelMap, cx + 1, cy)) {
                             visited[next] = true
                             queue[tail++] = next
                         }
                     }
                     if (cy > 0) {
                         val next = current - width
-                        if (!visited[next] && isDarkInkPixel(pixelMap, cx, cy - 1)) {
+                        if (!visited[next] && isSeatOutlinePixel(pixelMap, cx, cy - 1)) {
                             visited[next] = true
                             queue[tail++] = next
                         }
                     }
                     if (cy + 1 < height) {
                         val next = current + width
-                        if (!visited[next] && isDarkInkPixel(pixelMap, cx, cy + 1)) {
+                        if (!visited[next] && isSeatOutlinePixel(pixelMap, cx, cy + 1)) {
                             visited[next] = true
                             queue[tail++] = next
                         }
@@ -926,14 +929,14 @@ class CanvasGestureInstrumentedTest {
 
                 val inset = max(4, (boxH * 0.2f).toInt())
                 var interiorTotal = 0
-                var interiorWhite = 0
+                var interiorFilled = 0
                 for (iy in (minY + inset)..(maxY - inset) step 2) {
                     for (ix in (minX + inset)..(maxX - inset) step 2) {
                         interiorTotal++
-                        if (isPureWhitePixel(pixelMap, ix, iy)) interiorWhite++
+                        if (isSeatFillPixel(pixelMap, ix, iy)) interiorFilled++
                     }
                 }
-                if (interiorTotal == 0 || interiorWhite.toFloat() / interiorTotal < 0.55f) continue
+                if (interiorTotal == 0 || interiorFilled.toFloat() / interiorTotal < 0.55f) continue
 
                 val candidate = Rect(minX.toFloat(), minY.toFloat(), maxX.toFloat(), maxY.toFloat())
                 val dx = candidate.center.x - imgCenterX
@@ -994,10 +997,10 @@ class CanvasGestureInstrumentedTest {
     }
 
     /**
-     * Kiểm tra một pixel có thuộc màu viền tối `#171717` (có tính khử răng cưa) hay không.
+     * Kiểm tra một pixel có thuộc màu viền của ghế còn trống (một trong ba hạng) hay không.
      *
      * Tác dụng:
-     * Phân tách đường viền ghế còn trống khỏi nền trắng và nền xám trung tính.
+     * Phân tách đường viền ghế còn trống khỏi nền trắng, nền xám trung tính của ghế đã đặt và nét chữ.
      *
      * Đầu vào:
      * @param pixelMap Bản đồ pixel của ảnh chụp Canvas.
@@ -1005,18 +1008,20 @@ class CanvasGestureInstrumentedTest {
      * @param y Tung độ pixel.
      *
      * Đầu ra:
-     * @return `true` nếu cả ba kênh RGB đều tối gần `#171717`.
+     * @return `true` nếu pixel gần màu viền của ghế Thường, VIP hoặc ghế đôi trong bảng màu Sáng.
      */
-    private fun isDarkInkPixel(pixelMap: PixelMap, x: Int, y: Int): Boolean {
+    private fun isSeatOutlinePixel(pixelMap: PixelMap, x: Int, y: Int): Boolean {
         val c = pixelMap[x, y]
-        return c.red < 0.35f && c.green < 0.35f && c.blue < 0.35f
+        return isNearColor(c, LightTixBoxColors.standardSeat.outline, 0.10f) ||
+            isNearColor(c, LightTixBoxColors.vipSeat.outline, 0.10f) ||
+            isNearColor(c, LightTixBoxColors.coupleSeat.outline, 0.10f)
     }
 
     /**
-     * Kiểm tra một pixel có thuộc nền trắng tinh `#FFFFFF` hay không.
+     * Kiểm tra một pixel có thuộc màu ruột của ghế còn trống (một trong ba hạng) hay không.
      *
      * Tác dụng:
-     * Phân biệt ruột ghế `AVAILABLE` màu trắng với ruột ghế `RESERVED`/`UNAVAILABLE` màu `#E5E7EB`.
+     * Phân biệt ruột ghế `AVAILABLE` có màu hạng ghế với ruột ghế `RESERVED`/`UNAVAILABLE` màu `#E5E7EB`.
      *
      * Đầu vào:
      * @param pixelMap Bản đồ pixel của ảnh chụp Canvas.
@@ -1024,12 +1029,33 @@ class CanvasGestureInstrumentedTest {
      * @param y Tung độ pixel.
      *
      * Đầu ra:
-     * @return `true` nếu cả ba kênh RGB đều sáng gần `#FFFFFF`.
+     * @return `true` nếu pixel gần màu ruột của ghế Thường, VIP hoặc ghế đôi trong bảng màu Sáng.
      */
-    private fun isPureWhitePixel(pixelMap: PixelMap, x: Int, y: Int): Boolean {
+    private fun isSeatFillPixel(pixelMap: PixelMap, x: Int, y: Int): Boolean {
         val c = pixelMap[x, y]
-        return c.red > 0.96f && c.green > 0.96f && c.blue > 0.96f
+        return isNearColor(c, LightTixBoxColors.standardSeat.fill, 0.05f) ||
+            isNearColor(c, LightTixBoxColors.vipSeat.fill, 0.05f) ||
+            isNearColor(c, LightTixBoxColors.coupleSeat.fill, 0.05f)
     }
+
+    /**
+     * So sánh một màu với màu mục tiêu theo sai số tối đa trên từng kênh RGB.
+     *
+     * Tác dụng:
+     * Dùng chung cho các hàm nhận diện pixel để chấp nhận sai số khử răng cưa nhỏ.
+     *
+     * Đầu vào:
+     * @param color Màu của pixel cần kiểm tra.
+     * @param target Màu mục tiêu.
+     * @param tolerance Sai số tối đa cho phép trên mỗi kênh, trong khoảng `0..1`.
+     *
+     * Đầu ra:
+     * @return `true` nếu cả ba kênh RGB lệch không quá [tolerance].
+     */
+    private fun isNearColor(color: Color, target: Color, tolerance: Float): Boolean =
+        abs(color.red - target.red) < tolerance &&
+            abs(color.green - target.green) < tolerance &&
+            abs(color.blue - target.blue) < tolerance
 
     /**
      * Kiểm tra một pixel có khớp màu nhấn `TicketAccent` (`#D84315`) hay không.

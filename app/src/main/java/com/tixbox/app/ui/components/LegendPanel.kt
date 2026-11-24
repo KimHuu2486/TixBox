@@ -33,7 +33,7 @@ import com.tixbox.app.domain.model.SeatAvailability
 import com.tixbox.app.domain.model.SeatCategory
 import com.tixbox.app.ui.format.PriceFormatter
 import com.tixbox.app.ui.format.SeatLabels
-import com.tixbox.app.ui.theme.TixBoxColors
+import com.tixbox.app.ui.theme.TixBoxTheme
 
 /** Thẻ kiểm thử cho bảng chú thích sơ đồ ghế. */
 const val LEGEND_PANEL_TEST_TAG = "legend_panel"
@@ -61,10 +61,11 @@ fun LegendPanel(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val colors = TixBoxTheme.colors
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = TixBoxColors.CleanWhite,
-        border = BorderStroke(width = 1.dp, color = TixBoxColors.CleanNeutral),
+        color = colors.surfaceElevated,
+        border = BorderStroke(width = 1.dp, color = colors.neutral),
         modifier = modifier
             .widthIn(min = 220.dp, max = 276.dp)
             .testTag(LEGEND_PANEL_TEST_TAG),
@@ -83,7 +84,7 @@ fun LegendPanel(
                     text = stringResource(id = R.string.legend_title),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
-                    color = TixBoxColors.CleanInk,
+                    color = colors.ink,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
@@ -97,7 +98,7 @@ fun LegendPanel(
                     Icon(
                         imageVector = TixBoxIcons.Close,
                         contentDescription = stringResource(id = R.string.legend_close_description),
-                        tint = TixBoxColors.CleanInk,
+                        tint = colors.ink,
                         modifier = Modifier.size(16.dp),
                     )
                 }
@@ -105,7 +106,7 @@ fun LegendPanel(
 
             HorizontalDivider(
                 thickness = 1.dp,
-                color = TixBoxColors.CleanNeutral,
+                color = colors.neutral,
             )
 
             Column(
@@ -119,7 +120,7 @@ fun LegendPanel(
                     text = stringResource(id = R.string.legend_group_categories),
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
-                    color = TixBoxColors.SecondaryInk,
+                    color = colors.secondaryInk,
                 )
 
                 LegendCategoryRow(
@@ -141,7 +142,7 @@ fun LegendPanel(
                 Spacer(modifier = Modifier.height(2.dp))
                 HorizontalDivider(
                     thickness = 1.dp,
-                    color = TixBoxColors.CleanNeutral,
+                    color = colors.neutral,
                 )
                 Spacer(modifier = Modifier.height(2.dp))
 
@@ -149,7 +150,7 @@ fun LegendPanel(
                     text = stringResource(id = R.string.legend_group_statuses),
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
-                    color = TixBoxColors.SecondaryInk,
+                    color = colors.secondaryInk,
                 )
 
                 for (availability in SeatAvailability.entries) {
@@ -183,6 +184,7 @@ private fun LegendCategoryRow(
     label: String,
     priceText: String,
 ) {
+    val colors = TixBoxTheme.colors
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -201,7 +203,7 @@ private fun LegendCategoryRow(
         Text(
             text = label,
             style = MaterialTheme.typography.bodySmall,
-            color = TixBoxColors.CleanInk,
+            color = colors.ink,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
@@ -212,7 +214,7 @@ private fun LegendCategoryRow(
             text = priceText,
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.SemiBold,
-            color = TixBoxColors.CleanInk,
+            color = colors.ink,
             maxLines = 1,
             softWrap = false,
         )
@@ -231,13 +233,14 @@ private fun LegendCategoryRow(
  * @param label Tên tiếng Việt của trạng thái.
  *
  * Đầu ra:
- * Kết xuất một dòng chú thích trạng thái gọn gàng trên nền sáng Clean Ticket.
+ * Kết xuất một dòng chú thích trạng thái gọn gàng theo bảng màu theme hiện hành.
  */
 @Composable
 private fun LegendAvailabilityRow(
     availability: SeatAvailability,
     label: String,
 ) {
+    val colors = TixBoxTheme.colors
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -256,7 +259,7 @@ private fun LegendAvailabilityRow(
         Text(
             text = label,
             style = MaterialTheme.typography.bodySmall,
-            color = TixBoxColors.CleanInk,
+            color = colors.ink,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

@@ -1,11 +1,18 @@
 package com.tixbox.app.ui.canvas
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Rect
@@ -27,6 +34,7 @@ import com.tixbox.app.geometry.ViewportBounds
 import com.tixbox.app.ui.canvas.SeatMapRenderer.renderHall
 import com.tixbox.app.ui.format.SeatLabels
 import com.tixbox.app.ui.state.SeatMapUiState
+import com.tixbox.app.ui.theme.TixBoxTheme
 
 /** Thẻ kiểm thử cố định cho thành phần Canvas chính của sơ đồ phòng chiếu. */
 const val SEAT_MAP_CANVAS_TEST_TAG = "seat_map_canvas"
@@ -47,6 +55,31 @@ const val SEAT_MAP_CANVAS_TEST_TAG = "seat_map_canvas"
 private class CanvasSizeHolder(
     var value: IntSize = IntSize.Zero,
 )
+
+/**
+ * Bộ giữ thông tin ghế đang chạy hiệu ứng nảy khi vừa được chọn.
+ *
+ * Tác dụng:
+ * Lưu mã ghế và tập ghế đã chọn ở lần cập nhật trước mà không gây recomposition; tiến độ hiệu ứng
+ * nằm ở [Animatable] riêng và chỉ được đọc trong pha vẽ.
+ *
+ * Đầu vào:
+ * @property seatId Mã ghế vừa được thêm vào danh sách chọn, hoặc `null` nếu chưa có.
+ * @property previousSelectedIds Tập mã ghế đã chọn ở lần cập nhật gần nhất.
+ *
+ * Đầu ra:
+ * Cho phép xác định ghế mới được chọn bằng cách so sánh với [previousSelectedIds].
+ */
+private class SelectionPopHolder(
+    var seatId: String? = null,
+    var previousSelectedIds: Set<String> = emptySet(),
+)
+
+/** Thời lượng hiệu ứng ghế hiện dần theo hàng khi mở màn hình lần đầu (mili giây). */
+private const val INTRO_DURATION_MS = 900
+
+/** Thời lượng hiệu ứng nảy của ghế vừa được chọn (mili giây). */
+private const val SELECTION_POP_DURATION_MS = 260
 
 /**
  * Thành phần Compose `Canvas` duy nhất hiển thị toàn bộ 192 ghế cùng tương tác Pan, Pinch-to-Zoom và Hit-Testing.
@@ -120,8 +153,39 @@ fun SeatMapCanvas(
         )
     }
 
+    // Hiệu ứng vào cảnh chỉ chạy một lần: trạng thái "đã chạy" được lưu để xoay màn hình không phát lại.
+    var introPlayed by rememberSaveable { mutableStateOf(false) }
+    val introProgress = remember { Animatable(if (introPlayed) 1f else 0f) }
+    LaunchedEffect(Unit) {
+        if (!introPlayed) {
+            introProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = INTRO_DURATION_MS, easing = LinearOutSlowInEasing),
+            )
+            introPlayed = true
+        }
+    }
+
+    // Ghế vừa được thêm vào danh sách chọn nảy nhẹ một lần; lần đầu hoặc khi khôi phục trạng thái thì không nảy.
+    val popHolder = remember { SelectionPopHolder(previousSelectedIds = uiState.selectedSeatIds.toSet()) }
+    val popProgress = remember { Animatable(1f) }
+    LaunchedEffect(uiState.selectedSeatIds) {
+        val currentIds = uiState.selectedSeatIds
+        val addedSeatId = currentIds.lastOrNull { it !in popHolder.previousSelectedIds }
+        popHolder.previousSelectedIds = currentIds.toSet()
+        if (addedSeatId != null) {
+            popHolder.seatId = addedSeatId
+            popProgress.snapTo(0f)
+            popProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = SELECTION_POP_DURATION_MS),
+            )
+        }
+    }
+
     val viewportPaddingPx = with(density) { 8.dp.toPx() }
     val minSeatNumberWidthPx = with(density) { 24.dp.toPx() }
+    val colors = TixBoxTheme.colors
     val sizeHolder = remember { CanvasSizeHolder() }
 
     SideEffect {
@@ -202,6 +266,10 @@ fun SeatMapCanvas(
             minSeatNumberWidthPx = minSeatNumberWidthPx,
             visibleCanvasHeightPx = effectiveVisibleHeight,
             focusPulseProgress = controller.focusPulse.value,
+            introProgress = introProgress.value,
+            popSeatId = popHolder.seatId,
+            popProgress = popProgress.value,
+            colors = colors,
         )
     }
 }

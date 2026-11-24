@@ -1,6 +1,7 @@
 package com.tixbox.app.ui.canvas
 
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
@@ -28,6 +29,7 @@ import com.tixbox.app.ui.format.PriceFormatter
  * Đầu vào:
  * @property screenArcPath Đường cong chính của màn chiếu trong hệ tọa độ thế giới.
  * @property screenBackdropPath Dải nền phẳng trung tính ngay dưới đường cong màn chiếu (không gradient).
+ * @property screenLightLayers Ba hình thang phẳng chồng nhau, dài ngắn khác nhau, tạo chùm sáng chiếu từ màn chiếu xuống các hàng ghế đầu mờ dần theo bậc (không gradient).
  * @property screenStroke Bút vẽ nét dày đầu bo tròn cho đường cong màn chiếu.
  * @property standardSeatStroke Bút vẽ viền tiêu chuẩn cho ghế thường còn trống.
  * @property vipSeatStroke Bút vẽ viền dày hơn tạo phân cấp trực quan cho ghế VIP còn trống.
@@ -52,6 +54,7 @@ import com.tixbox.app.ui.format.PriceFormatter
 class SeatMapResources private constructor(
     val screenArcPath: Path,
     val screenBackdropPath: Path,
+    val screenLightLayers: List<Path>,
     val screenStroke: Stroke,
     val standardSeatStroke: Stroke,
     val vipSeatStroke: Stroke,
@@ -166,6 +169,7 @@ class SeatMapResources private constructor(
             return SeatMapResources(
                 screenArcPath = buildScreenArcPath(geometry.screen),
                 screenBackdropPath = buildScreenBackdropPath(geometry.screen),
+                screenLightLayers = buildScreenLightLayers(geometry.screen, geometry.worldBounds),
                 screenStroke = Stroke(width = 4.5f, cap = StrokeCap.Round),
                 standardSeatStroke = Stroke(width = 1.5f),
                 vipSeatStroke = Stroke(width = 2.2f),
@@ -242,5 +246,46 @@ class SeatMapResources private constructor(
             )
             close()
         }
+
+        /**
+         * Dựng ba hình thang phẳng chồng nhau mô phỏng chùm sáng chiếu từ màn chiếu xuống các hàng ghế phía trước.
+         *
+         * Tác dụng:
+         * Tạo cảm giác không gian rạp phim bằng các mảng màu trong suốt phẳng (không gradient). Cả ba lớp có
+         * cạnh trên bám theo bề rộng màn chiếu và cùng độ nghiêng cạnh bên nhưng dài ngắn khác nhau, nên khi vẽ
+         * chồng lên nhau chùm sáng đậm gần màn chiếu và nhạt dần theo bậc về phía khán giả; luôn nằm trong khung thế giới.
+         *
+         * Đầu vào:
+         * @param screen Thông số hình học màn chiếu từ [HallGeometry].
+         * @param worldBounds Khung bao toàn bộ phòng chiếu để giới hạn bề rộng cạnh dưới.
+         *
+         * Đầu ra:
+         * @return Danh sách ba [Path] khép kín từ dài nhất đến ngắn nhất, tạo một lần duy nhất ngoài vòng vẽ.
+         */
+        private fun buildScreenLightLayers(screen: ScreenGeometry, worldBounds: Rect): List<Path> {
+            val topY = screen.baselineY + 9f
+            val maxBottomY = HallLayoutEngine.FIRST_ROW_TOP_Y + LIGHT_BEAM_ROWS * HallLayoutEngine.ROW_PITCH
+            val maxDepth = maxBottomY - topY
+            return LIGHT_BEAM_LAYER_FRACTIONS.map { fraction ->
+                val bottomY = topY + maxDepth * fraction
+                val spread = LIGHT_BEAM_MAX_SPREAD * fraction
+                Path().apply {
+                    moveTo(screen.leftX + 14f, topY)
+                    lineTo(screen.rightX - 14f, topY)
+                    lineTo((screen.rightX - 14f + spread).coerceAtMost(worldBounds.right), bottomY)
+                    lineTo((screen.leftX + 14f - spread).coerceAtLeast(worldBounds.left), bottomY)
+                    close()
+                }
+            }
+        }
+
+        /** Tỷ lệ độ dài của ba lớp chùm sáng so với lớp dài nhất. */
+        private val LIGHT_BEAM_LAYER_FRACTIONS = listOf(1f, 0.62f, 0.3f)
+
+        /** Độ loe ngang tối đa (đơn vị thế giới) ở cạnh dưới của lớp dài nhất. */
+        private const val LIGHT_BEAM_MAX_SPREAD = 44f
+
+        /** Số hàng ghế phía trước mà chùm sáng màn chiếu chiếu tới. */
+        private const val LIGHT_BEAM_ROWS = 5f
     }
 }

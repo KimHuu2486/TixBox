@@ -29,7 +29,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -55,7 +58,8 @@ import com.tixbox.app.ui.format.SeatLabels
 import com.tixbox.app.ui.screen.TAP_FEEDBACK_TEST_TAG
 import com.tixbox.app.ui.state.SeatMapUiState
 import com.tixbox.app.ui.state.SeatTapFeedback
-import com.tixbox.app.ui.theme.TixBoxColors
+import com.tixbox.app.ui.theme.TixBoxTheme
+import kotlin.math.roundToLong
 
 /** Thẻ kiểm thử cho nút mở rộng/thu gọn Bottom Sheet. */
 const val SHEET_TOGGLE_BUTTON_TEST_TAG = "sheet_toggle_button"
@@ -152,16 +156,17 @@ fun removeSeatButtonTestTag(seatId: String): String = "remove_seat_$seatId"
  */
 @Composable
 fun SheetDragHandle(modifier: Modifier = Modifier) {
+    val colors = TixBoxTheme.colors
     Column(
         modifier = modifier
             .fillMaxWidth()
             .height(SHEET_DRAG_HANDLE_HEIGHT)
-            .background(TixBoxColors.CleanWhite),
+            .background(colors.surfaceElevated),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         HorizontalDivider(
             thickness = 1.dp,
-            color = TixBoxColors.CleanNeutral,
+            color = colors.neutral,
         )
         Box(
             modifier = Modifier
@@ -174,7 +179,7 @@ fun SheetDragHandle(modifier: Modifier = Modifier) {
                     .width(36.dp)
                     .height(4.dp)
                     .background(
-                        color = TixBoxColors.CleanNeutral,
+                        color = colors.neutral,
                         shape = RoundedCornerShape(2.dp),
                     ),
             )
@@ -223,6 +228,7 @@ fun SelectionBottomSheetContent(
     compact: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    val colors = TixBoxTheme.colors
     val density = LocalDensity.current
     val estimatedFooterHeight = with(density) {
         val summaryRowH = max(22.dp, 16.sp.toDp() + 6.dp)
@@ -240,7 +246,7 @@ fun SelectionBottomSheetContent(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(max = maxSheetContentHeight)
-            .background(TixBoxColors.CleanWhite)
+            .background(colors.surfaceElevated)
             .navigationBarsPadding(),
     ) {
         SelectionSheetPeekHeader(
@@ -259,13 +265,13 @@ fun SelectionBottomSheetContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(navBarBottomPadding)
-                    .background(TixBoxColors.CleanWhite),
+                    .background(colors.surfaceElevated),
             )
         }
 
         HorizontalDivider(
             thickness = 1.dp,
-            color = TixBoxColors.CleanNeutral,
+            color = colors.neutral,
         )
 
         if (useUnifiedScroll) {
@@ -283,7 +289,7 @@ fun SelectionBottomSheetContent(
                         HiddenSelectedNoticeBanner(hiddenCount = uiState.hiddenSelectedCount)
                         HorizontalDivider(
                             thickness = 1.dp,
-                            color = TixBoxColors.CleanNeutral,
+                            color = colors.neutral,
                         )
                     }
                 }
@@ -298,7 +304,7 @@ fun SelectionBottomSheetContent(
                             Text(
                                 text = stringResource(id = R.string.sheet_empty_list_message),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = TixBoxColors.SecondaryInk,
+                                color = colors.secondaryInk,
                             )
                         }
                     }
@@ -318,7 +324,7 @@ fun SelectionBottomSheetContent(
                 item(key = "sheet_action_footer") {
                     HorizontalDivider(
                         thickness = 1.dp,
-                        color = TixBoxColors.CleanNeutral,
+                        color = colors.neutral,
                     )
                     SelectionSheetActionFooter(
                         uiState = uiState,
@@ -336,7 +342,7 @@ fun SelectionBottomSheetContent(
                 HiddenSelectedNoticeBanner(hiddenCount = uiState.hiddenSelectedCount)
                 HorizontalDivider(
                     thickness = 1.dp,
-                    color = TixBoxColors.CleanNeutral,
+                    color = colors.neutral,
                 )
             }
 
@@ -350,7 +356,7 @@ fun SelectionBottomSheetContent(
                     Text(
                         text = stringResource(id = R.string.sheet_empty_list_message),
                         style = MaterialTheme.typography.bodySmall,
-                        color = TixBoxColors.SecondaryInk,
+                        color = colors.secondaryInk,
                     )
                 }
             } else {
@@ -377,7 +383,7 @@ fun SelectionBottomSheetContent(
 
             HorizontalDivider(
                 thickness = 1.dp,
-                color = TixBoxColors.CleanNeutral,
+                color = colors.neutral,
             )
 
             SelectionSheetActionFooter(
@@ -403,22 +409,23 @@ fun SelectionBottomSheetContent(
  * @param hiddenCount Số ghế đang chọn hiện bị làm mờ ngoài điều kiện lọc.
  *
  * Đầu ra:
- * Kết xuất một dòng nhắc trung tính trên nền nhạt Clean Ticket.
+ * Kết xuất một dòng nhắc trung tính trên nền nhạt theo theme hiện hành.
  */
 @Composable
 private fun HiddenSelectedNoticeBanner(hiddenCount: Int) {
+    val colors = TixBoxTheme.colors
     Text(
         text = stringResource(
             id = R.string.sheet_hidden_selected_notice,
             hiddenCount,
         ),
         style = MaterialTheme.typography.labelSmall,
-        color = TixBoxColors.SecondaryInk,
+        color = colors.secondaryInk,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier
             .fillMaxWidth()
-            .background(TixBoxColors.CleanNeutral.copy(alpha = 0.45f))
+            .background(colors.neutral.copy(alpha = 0.45f))
             .padding(horizontal = 16.dp, vertical = 6.dp)
             .testTag(SHEET_HIDDEN_SELECTED_NOTICE_TEST_TAG),
     )
@@ -449,6 +456,7 @@ private fun SelectionSheetPeekHeader(
     compact: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    val colors = TixBoxTheme.colors
     val summaryText = if (uiState.selectedSeats.isEmpty()) {
         stringResource(id = R.string.sheet_no_selection_title)
     } else {
@@ -458,16 +466,16 @@ private fun SelectionSheetPeekHeader(
             uiState.selectedSeatIds.joinToString(separator = ", "),
         )
     }
-    val totalPriceText = PriceFormatter.formatVnd(uiState.totalPriceVnd)
+    val totalPriceText = rememberAnimatedPriceText(totalPriceVnd = uiState.totalPriceVnd)
     val totalColor = if (uiState.totalPriceVnd > 0L) {
-        TixBoxColors.TicketAccent
+        colors.accent
     } else {
-        TixBoxColors.SecondaryInk
+        colors.secondaryInk
     }
     val feedbackText = resolveTapFeedbackText(uiState = uiState)
     val feedbackColor = when (uiState.tapFeedback) {
-        is SeatTapFeedback.SeatHit -> TixBoxColors.CleanInk
-        SeatTapFeedback.None, SeatTapFeedback.EmptySpace -> TixBoxColors.SecondaryInk
+        is SeatTapFeedback.SeatHit -> colors.ink
+        SeatTapFeedback.None, SeatTapFeedback.EmptySpace -> colors.secondaryInk
     }
     val toggleSize = if (compact) 32.dp else 40.dp
 
@@ -483,7 +491,7 @@ private fun SelectionSheetPeekHeader(
                 text = summaryText,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
-                color = TixBoxColors.CleanInk,
+                color = colors.ink,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
@@ -515,7 +523,7 @@ private fun SelectionSheetPeekHeader(
                             R.string.sheet_expand_description
                         },
                     ),
-                    tint = TixBoxColors.CleanInk,
+                    tint = colors.ink,
                     modifier = Modifier.size(if (compact) 18.dp else 20.dp),
                 )
             }
@@ -537,6 +545,37 @@ private fun SelectionSheetPeekHeader(
     }
 }
 
+/** Thời lượng hiệu ứng đếm số của tổng tiền (mili giây). */
+private const val PRICE_COUNT_DURATION_MS = 320
+
+/**
+ * Tạo chuỗi tổng tiền đếm số mượt từ giá trị cũ sang giá trị mới.
+ *
+ * Tác dụng:
+ * Khi tổng tiền thay đổi do chọn hoặc bỏ ghế, chuỗi hiển thị chạy qua các giá trị trung gian làm tròn
+ * đến nghìn đồng trong [PRICE_COUNT_DURATION_MS] mili giây; lần hiển thị đầu tiên không chạy hiệu ứng.
+ *
+ * Đầu vào:
+ * @param totalPriceVnd Tổng tiền đích tính bằng đồng.
+ *
+ * Đầu ra:
+ * @return Chuỗi tiền tệ đã định dạng của giá trị đang hiển thị (bằng giá trị đích khi hiệu ứng kết thúc).
+ */
+@Composable
+private fun rememberAnimatedPriceText(totalPriceVnd: Long): String {
+    val animatedPrice by animateFloatAsState(
+        targetValue = totalPriceVnd.toFloat(),
+        animationSpec = tween(durationMillis = PRICE_COUNT_DURATION_MS),
+        label = "sheetTotalPrice",
+    )
+    val displayed = if (animatedPrice.roundToLong() == totalPriceVnd) {
+        totalPriceVnd
+    } else {
+        (animatedPrice / 1000f).roundToLong() * 1000L
+    }
+    return PriceFormatter.formatVnd(displayed)
+}
+
 /**
  * Một hàng ghế đang chọn trong danh sách cuộn của Bottom Sheet mở rộng.
  *
@@ -552,7 +591,7 @@ private fun SelectionSheetPeekHeader(
  * @param onRemove Callback xóa ghế khỏi danh sách chọn.
  *
  * Đầu ra:
- * Kết xuất một dòng ghế gọn gàng trên nền trắng Clean Ticket.
+ * Kết xuất một dòng ghế gọn gàng theo bảng màu theme hiện hành.
  */
 @Composable
 private fun SelectedSeatRow(
@@ -561,12 +600,9 @@ private fun SelectedSeatRow(
     onLocate: () -> Unit,
     onRemove: () -> Unit,
 ) {
+    val colors = TixBoxTheme.colors
     val categoryLabel = stringResource(id = SeatLabels.categoryLabelRes(seat.category))
-    val titleText = if (seat.category == SeatCategory.COUPLE) {
-        stringResource(id = R.string.sheet_seat_title_couple, seat.id)
-    } else {
-        stringResource(id = R.string.sheet_seat_title_single, seat.id)
-    }
+    val titleText = stringResource(id = R.string.sheet_seat_title_single, seat.id)
     val subtitleText = if (seat.category == SeatCategory.COUPLE) {
         stringResource(id = R.string.sheet_couple_subtitle, categoryLabel)
     } else {
@@ -599,21 +635,21 @@ private fun SelectedSeatRow(
                     text = titleText,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = TixBoxColors.CleanInk,
+                    color = colors.ink,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (isOutOfFilter) {
                     Surface(
                         shape = RoundedCornerShape(4.dp),
-                        color = TixBoxColors.CleanWhite,
-                        border = BorderStroke(width = 1.dp, color = TixBoxColors.CleanNeutral),
+                        color = colors.surface,
+                        border = BorderStroke(width = 1.dp, color = colors.neutral),
                         modifier = Modifier.testTag(outOfFilterBadgeTestTag(seat.id)),
                     ) {
                         Text(
                             text = stringResource(id = R.string.sheet_out_of_filter_badge),
                             style = MaterialTheme.typography.labelSmall,
-                            color = TixBoxColors.SecondaryInk,
+                            color = colors.secondaryInk,
                             maxLines = 1,
                             modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
                         )
@@ -623,7 +659,7 @@ private fun SelectedSeatRow(
             Text(
                 text = subtitleText,
                 style = MaterialTheme.typography.labelSmall,
-                color = TixBoxColors.SecondaryInk,
+                color = colors.secondaryInk,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -632,7 +668,7 @@ private fun SelectedSeatRow(
             text = PriceFormatter.formatVnd(seat.priceVnd),
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.SemiBold,
-            color = TixBoxColors.CleanInk,
+            color = colors.ink,
             maxLines = 1,
             softWrap = false,
         )
@@ -645,7 +681,7 @@ private fun SelectedSeatRow(
             Icon(
                 imageVector = TixBoxIcons.Locate,
                 contentDescription = stringResource(id = R.string.sheet_locate_seat_description, seat.id),
-                tint = TixBoxColors.CleanInk,
+                tint = colors.ink,
                 modifier = Modifier.size(18.dp),
             )
         }
@@ -658,7 +694,7 @@ private fun SelectedSeatRow(
             Icon(
                 imageVector = TixBoxIcons.Close,
                 contentDescription = stringResource(id = R.string.sheet_remove_seat_description, seat.id),
-                tint = TixBoxColors.SecondaryInk,
+                tint = colors.secondaryInk,
                 modifier = Modifier.size(18.dp),
             )
         }
@@ -679,7 +715,7 @@ private fun SelectedSeatRow(
  * @param modifier [Modifier] định vị khối chân hành động.
  *
  * Đầu ra:
- * Kết xuất dòng tổng tiền và cặp nút hành động tuân thủ bảng màu Clean Ticket.
+ * Kết xuất dòng tổng tiền và cặp nút hành động tuân thủ bảng màu theme hiện hành.
  */
 @Composable
 private fun SelectionSheetActionFooter(
@@ -689,6 +725,7 @@ private fun SelectionSheetActionFooter(
     compact: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    val colors = TixBoxTheme.colors
     val hasSelection = uiState.selectedSeats.isNotEmpty()
     Column(
         modifier = modifier,
@@ -710,13 +747,13 @@ private fun SelectionSheetActionFooter(
                     stringResource(id = R.string.sheet_total_label)
                 },
                 style = MaterialTheme.typography.bodySmall,
-                color = TixBoxColors.SecondaryInk,
+                color = colors.secondaryInk,
             )
             Text(
-                text = PriceFormatter.formatVnd(uiState.totalPriceVnd),
+                text = rememberAnimatedPriceText(totalPriceVnd = uiState.totalPriceVnd),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
-                color = if (hasSelection) TixBoxColors.TicketAccent else TixBoxColors.SecondaryInk,
+                color = if (hasSelection) colors.accent else colors.secondaryInk,
             )
         }
 
@@ -731,13 +768,13 @@ private fun SelectionSheetActionFooter(
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                 border = BorderStroke(
                     width = 1.dp,
-                    color = TixBoxColors.CleanNeutral,
+                    color = colors.neutral,
                 ),
                 colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = TixBoxColors.CleanWhite,
-                    contentColor = TixBoxColors.CleanInk,
-                    disabledContainerColor = TixBoxColors.CleanWhite,
-                    disabledContentColor = TixBoxColors.SecondaryInk,
+                    containerColor = colors.surfaceElevated,
+                    contentColor = colors.ink,
+                    disabledContainerColor = colors.surfaceElevated,
+                    disabledContentColor = colors.secondaryInk,
                 ),
                 modifier = Modifier
                     .weight(1.15f)
@@ -758,10 +795,10 @@ private fun SelectionSheetActionFooter(
                 shape = RoundedCornerShape(10.dp),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = TixBoxColors.TicketAccent,
-                    contentColor = TixBoxColors.CleanWhite,
-                    disabledContainerColor = TixBoxColors.CleanNeutral,
-                    disabledContentColor = TixBoxColors.SecondaryInk,
+                    containerColor = colors.accent,
+                    contentColor = colors.onAccent,
+                    disabledContainerColor = colors.neutral,
+                    disabledContentColor = colors.secondaryInk,
                 ),
                 modifier = Modifier
                     .weight(1f)
@@ -785,7 +822,7 @@ private fun SelectionSheetActionFooter(
  *
  * Tác dụng:
  * Bảo đảm biểu tượng ghế trong Bottom Sheet và bảng chú giải giống hệt 100% về hình dáng, bo góc,
- * chi tiết tựa và ký hiệu trạng thái so với ghế được kết xuất trên Canvas chính.
+ * chi tiết tựa, ký hiệu trạng thái và bảng màu theo theme so với ghế được kết xuất trên Canvas chính.
  *
  * Đầu vào:
  * @param category Hạng ghế quyết định tỉ lệ khung và cấu trúc đệm tựa.
@@ -801,6 +838,7 @@ fun SeatSwatchCanvas(
     availability: SeatAvailability,
     modifier: Modifier = Modifier,
 ) {
+    val colors = TixBoxTheme.colors
     val worldWidth = if (category == SeatCategory.COUPLE) {
         HallLayoutEngine.COUPLE_SEAT_WIDTH
     } else {
@@ -827,6 +865,7 @@ fun SeatSwatchCanvas(
                 rect = Rect(left = 0f, top = 0f, right = worldWidth, bottom = worldHeight),
                 category = category,
                 availability = availability,
+                colors = colors,
             )
         }
     }
@@ -836,8 +875,8 @@ fun SeatSwatchCanvas(
  * Tạo chuỗi phản hồi tiếng Việt thống nhất từ [SeatMapUiState.tapFeedback] đặt mã ghế ở ngay đầu dòng.
  *
  * Tác dụng:
- * Giữ nguyên quy tắc chống cắt mã ghế ở Phase 2, đồng thời bổ sung thông tin rõ ràng cho ghế
- * `RESERVED` (đã có khách đặt trước hoặc bạn vừa đặt trong phiên) và `UNAVAILABLE` (kèm lý do khóa).
+ * Giữ nguyên quy tắc chống cắt mã ghế ở Phase 2, đồng thời bổ sung lý do ngắn gọn không ngoặc đơn thừa
+ * cho ghế ngoài bộ lọc, ghế bạn vừa đặt trong phiên và ghế không khả dụng.
  *
  * Đầu vào:
  * @param uiState Trạng thái UI hiện tại chứa `tapFeedback`, bảng tra cứu ghế và tập `bookedSeatIds`.
@@ -860,11 +899,8 @@ internal fun resolveTapFeedbackText(uiState: SeatMapUiState): String = when (val
             val reason = when {
                 uiState.isSeatDimmed(seat) -> stringResource(id = R.string.seat_dimmed_by_filter_reason)
                 availability == SeatAvailability.UNAVAILABLE -> seat.unavailableReason
-                availability == SeatAvailability.RESERVED -> if (uiState.isBookedInSession(seat.id)) {
+                availability == SeatAvailability.RESERVED && uiState.isBookedInSession(seat.id) ->
                     stringResource(id = R.string.seat_booked_in_session_reason)
-                } else {
-                    stringResource(id = R.string.seat_reserved_default_reason)
-                }
                 else -> null
             }
             if (reason.isNullOrBlank()) {

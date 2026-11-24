@@ -43,7 +43,7 @@ import com.tixbox.app.domain.model.SeatAvailability
 import com.tixbox.app.domain.model.SeatCategory
 import com.tixbox.app.ui.format.SeatLabels
 import com.tixbox.app.ui.state.SeatFilter
-import com.tixbox.app.ui.theme.TixBoxColors
+import com.tixbox.app.ui.theme.TixBoxTheme
 
 /** Thẻ kiểm thử cho dải cuộn ngang chứa các chip lọc. */
 const val FILTER_BAR_TEST_TAG = "filter_bar_row"
@@ -117,11 +117,12 @@ fun FilterBar(
     modifier: Modifier = Modifier,
 ) {
     val chipHeight = if (compact) 30.dp else 34.dp
+    val colors = TixBoxTheme.colors
 
     LazyRow(
         modifier = modifier
             .fillMaxWidth()
-            .background(TixBoxColors.CleanWhite)
+            .background(colors.surface)
             .testTag(FILTER_BAR_TEST_TAG),
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -147,7 +148,7 @@ fun FilterBar(
                 modifier = Modifier
                     .width(1.dp)
                     .height(20.dp)
-                    .background(TixBoxColors.CleanNeutral),
+                    .background(colors.neutral),
             )
         }
 
@@ -191,6 +192,7 @@ private fun CleanTicketFilterChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val colors = TixBoxTheme.colors
     FilterChip(
         selected = selected,
         onClick = onClick,
@@ -217,17 +219,17 @@ private fun CleanTicketFilterChip(
         border = FilterChipDefaults.filterChipBorder(
             enabled = true,
             selected = selected,
-            borderColor = TixBoxColors.CleanNeutral,
-            selectedBorderColor = TixBoxColors.CleanInk,
+            borderColor = colors.neutral,
+            selectedBorderColor = colors.ink,
             borderWidth = 1.dp,
             selectedBorderWidth = 1.dp,
         ),
         colors = FilterChipDefaults.filterChipColors(
-            containerColor = TixBoxColors.CleanWhite,
-            labelColor = TixBoxColors.CleanInk,
-            selectedContainerColor = TixBoxColors.CleanInk,
-            selectedLabelColor = TixBoxColors.CleanWhite,
-            selectedLeadingIconColor = TixBoxColors.CleanWhite,
+            containerColor = colors.surface,
+            labelColor = colors.ink,
+            selectedContainerColor = colors.ink,
+            selectedLabelColor = colors.onInk,
+            selectedLeadingIconColor = colors.onInk,
         ),
         modifier = modifier,
     )
@@ -261,14 +263,15 @@ fun ActiveFilterBanner(
     compactWidth: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    val colors = TixBoxTheme.colors
     val summary = buildFilterConditionSummary(filter)
     val bannerText = stringResource(id = R.string.filter_active_banner, summary, matchingCount)
 
     if (floating) {
         Surface(
             shape = RoundedCornerShape(10.dp),
-            color = TixBoxColors.CleanWhite,
-            border = BorderStroke(width = 1.dp, color = TixBoxColors.CleanNeutral),
+            color = colors.surfaceElevated,
+            border = BorderStroke(width = 1.dp, color = colors.neutral),
             modifier = modifier
                 .widthIn(max = if (compactWidth) 260.dp else 360.dp)
                 .testTag(ACTIVE_FILTER_BANNER_TEST_TAG),
@@ -281,7 +284,7 @@ fun ActiveFilterBanner(
                     Text(
                         text = bannerText,
                         style = MaterialTheme.typography.labelSmall,
-                        color = TixBoxColors.CleanInk,
+                        color = colors.ink,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -296,7 +299,7 @@ fun ActiveFilterBanner(
                             text = stringResource(id = R.string.filter_clear_button),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
-                            color = TixBoxColors.TicketAccent,
+                            color = colors.accent,
                         )
                     }
                 }
@@ -308,7 +311,7 @@ fun ActiveFilterBanner(
                     Text(
                         text = bannerText,
                         style = MaterialTheme.typography.labelMedium,
-                        color = TixBoxColors.CleanInk,
+                        color = colors.ink,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
@@ -322,7 +325,7 @@ fun ActiveFilterBanner(
                             text = stringResource(id = R.string.filter_clear_button),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
-                            color = TixBoxColors.TicketAccent,
+                            color = colors.accent,
                         )
                     }
                 }
@@ -332,7 +335,7 @@ fun ActiveFilterBanner(
         Row(
             modifier = modifier
                 .fillMaxWidth()
-                .background(TixBoxColors.CleanWhite)
+                .background(colors.surface)
                 .padding(start = 16.dp, end = 8.dp, top = 2.dp, bottom = 2.dp)
                 .testTag(ACTIVE_FILTER_BANNER_TEST_TAG),
             verticalAlignment = Alignment.CenterVertically,
@@ -340,7 +343,7 @@ fun ActiveFilterBanner(
             Text(
                 text = bannerText,
                 style = MaterialTheme.typography.labelMedium,
-                color = TixBoxColors.CleanInk,
+                color = colors.ink,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
@@ -356,7 +359,7 @@ fun ActiveFilterBanner(
                     text = stringResource(id = R.string.filter_clear_button),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color = TixBoxColors.TicketAccent,
+                    color = colors.accent,
                 )
             }
         }
@@ -385,12 +388,13 @@ fun EmptyFilterCard(
     onClearFilter: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val colors = TixBoxTheme.colors
     val summary = buildFilterConditionSummary(filter)
 
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = TixBoxColors.CleanWhite,
-        border = BorderStroke(width = 1.dp, color = TixBoxColors.CleanNeutral),
+        color = colors.surfaceElevated,
+        border = BorderStroke(width = 1.dp, color = colors.neutral),
         modifier = modifier
             .padding(horizontal = 16.dp, vertical = 8.dp)
             .widthIn(max = 300.dp)
@@ -406,14 +410,14 @@ fun EmptyFilterCard(
                 text = stringResource(id = R.string.filter_empty_title),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
-                color = TixBoxColors.CleanInk,
+                color = colors.ink,
                 textAlign = TextAlign.Center,
             )
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = stringResource(id = R.string.filter_empty_subtitle, summary),
                 style = MaterialTheme.typography.bodySmall,
-                color = TixBoxColors.SecondaryInk,
+                color = colors.secondaryInk,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -423,8 +427,8 @@ fun EmptyFilterCard(
                 onClick = onClearFilter,
                 shape = RoundedCornerShape(8.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = TixBoxColors.CleanInk,
-                    contentColor = TixBoxColors.CleanWhite,
+                    containerColor = colors.ink,
+                    contentColor = colors.onInk,
                 ),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                 modifier = Modifier.testTag(CLEAR_FILTER_BUTTON_TEST_TAG),
@@ -455,7 +459,7 @@ fun EmptyFilterCard(
  * @param modifier [Modifier] định vị cho thanh thông báo.
  *
  * Đầu ra:
- * Kết xuất dải thông báo 0 kết quả gọn gàng kèm nút `Xóa bộ lọc` màu nhấn `#D84315`.
+ * Kết xuất dải thông báo 0 kết quả gọn gàng kèm nút `Xóa bộ lọc` màu nhấn theo theme.
  */
 @Composable
 fun EmptyFilterInlineBar(
@@ -463,10 +467,11 @@ fun EmptyFilterInlineBar(
     inlineBesideChips: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
+    val colors = TixBoxTheme.colors
     Row(
         modifier = modifier
             .then(if (inlineBesideChips) Modifier else Modifier.fillMaxWidth())
-            .background(TixBoxColors.CleanWhite)
+            .background(colors.surface)
             .padding(
                 start = if (inlineBesideChips) 10.dp else 16.dp,
                 end = 8.dp,
@@ -479,7 +484,7 @@ fun EmptyFilterInlineBar(
             text = stringResource(id = R.string.filter_empty_title),
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.SemiBold,
-            color = TixBoxColors.CleanInk,
+            color = colors.ink,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = if (inlineBesideChips) Modifier else Modifier.weight(1f),
@@ -493,7 +498,7 @@ fun EmptyFilterInlineBar(
                 text = stringResource(id = R.string.filter_clear_button),
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
-                color = TixBoxColors.TicketAccent,
+                color = colors.accent,
                 maxLines = 1,
                 softWrap = false,
             )

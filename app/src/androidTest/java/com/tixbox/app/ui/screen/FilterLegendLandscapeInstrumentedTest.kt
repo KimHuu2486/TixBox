@@ -188,6 +188,9 @@ class FilterLegendLandscapeInstrumentedTest {
         // 6. Thu gọn sheet, bật lọc Ghế VIP, chạm ghế Thường bị làm mờ → chỉ xem (không chọn).
         composeRule.onNodeWithTag(SHEET_TOGGLE_BUTTON_TEST_TAG).performClick()
         composeRule.waitForIdle()
+        // Thanh lọc đang cuộn tới chip `Đang chọn` ở bước 2; cuộn ngược lại tới chip VIP trước khi bấm.
+        composeRule.onNodeWithTag(FILTER_BAR_TEST_TAG)
+            .performScrollToNode(hasTestTag(categoryFilterChipTestTag(SeatCategory.VIP)))
         composeRule.onNodeWithTag(categoryFilterChipTestTag(SeatCategory.VIP)).performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag(ACTIVE_FILTER_BANNER_TEST_TAG).assertIsDisplayed()
@@ -199,7 +202,7 @@ class FilterLegendLandscapeInstrumentedTest {
         assertEquals(listOf(selectedStd.seat.id), viewModel.uiState.value.selectedSeatIds)
         assertTrue(
             "Phản hồi chạm ghế bị làm mờ phải giải thích lý do bộ lọc",
-            readNodeText(TAP_FEEDBACK_TEST_TAG).contains("Đang bị làm mờ bởi bộ lọc"),
+            readNodeText(TAP_FEEDBACK_TEST_TAG).contains("Ngoài bộ lọc"),
         )
 
         // 7. Mở sheet và bấm xóa ghế Thường đang chọn dù nó nằm ngoài bộ lọc → xóa thành công ngay.
@@ -418,6 +421,14 @@ class FilterLegendLandscapeInstrumentedTest {
         assertEquals(SheetValue.Expanded, scaffoldState.bottomSheetState.currentValue)
         assertEquals(0, viewModel.uiState.value.matchingSeatCount)
 
+        // 0. Kiểm tra tiêu đề ngang ở cỡ chữ 200% vẫn hiển thị đủ tên rạp, số phòng và định dạng chiếu.
+        val venueLine = readNodeText(SCREENING_VENUE_LINE_TEST_TAG)
+        assertTrue(
+            "Tiêu đề ngang phải chứa đủ 'TixBox Gigamall · Phòng chiếu 08 · 2D Phụ đề' (nhận: $venueLine)",
+            venueLine.contains("TixBox Gigamall · Phòng chiếu 08 · 2D Phụ đề"),
+        )
+        composeRule.onNodeWithTag(SCREENING_VENUE_LINE_TEST_TAG).assertIsDisplayed()
+
         // 1. Thẻ nổi không còn bị kẹt/cắt trên Canvas; thay vào đó thông báo 0 kết quả và nút Xóa bộ lọc hiển thị ở thanh lọc.
         composeRule.onNodeWithTag(EMPTY_FILTER_CARD_TEST_TAG).assertDoesNotExist()
         composeRule.onNodeWithTag(EMPTY_FILTER_INLINE_BAR_TEST_TAG).assertIsDisplayed()
@@ -526,6 +537,11 @@ class FilterLegendLandscapeInstrumentedTest {
         val e2 = geometry.seatById.getValue("E2")
         val defaultViewport = controller.bounds!!.defaultViewport()
 
+        // 0. Kiểm tra dòng rạp/phòng ở tiêu đề dọc 200% hiển thị đầy đủ tên rạp, phòng 08 và 2D Phụ đề.
+        val venueLine = readNodeText(SCREENING_VENUE_LINE_TEST_TAG)
+        assertEquals("TixBox Gigamall · Phòng chiếu 08 · 2D Phụ đề", venueLine)
+        composeRule.onNodeWithTag(SCREENING_VENUE_LINE_TEST_TAG).assertIsDisplayed()
+
         // 1. Chọn ghế E2 trên Canvas, mở sheet và bấm định vị E2 để đưa camera vào trạng thái đang phóng lớn.
         composeRule.onNodeWithTag(SEAT_MAP_CANVAS_TEST_TAG).performTouchInput {
             click(defaultViewport.worldToScreen(e2.rect.center))
@@ -610,7 +626,7 @@ class FilterLegendLandscapeInstrumentedTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag(LEGEND_PANEL_TEST_TAG).assertIsDisplayed()
         composeRule.onNodeWithText("Chú thích sơ đồ").assertIsDisplayed()
-        composeRule.onNodeWithText("Ghế đôi (2 chỗ)").assertIsDisplayed()
+        composeRule.onNodeWithText("Ghế đôi · 2 chỗ").assertIsDisplayed()
 
         composeRule.onNodeWithTag(LEGEND_CLOSE_BUTTON_TEST_TAG).performClick()
         composeRule.waitForIdle()

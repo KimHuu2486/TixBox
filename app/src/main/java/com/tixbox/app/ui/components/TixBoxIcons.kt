@@ -167,6 +167,72 @@ object TixBoxIcons {
         }
     }
 
+    /** Biểu tượng hình tròn nửa sáng nửa tối biểu thị chế độ giao diện theo hệ thống. */
+    val ThemeAuto: ImageVector by lazy {
+        buildStrokeIcon(name = "ThemeAuto") {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 1.9f,
+                strokeLineCap = StrokeCap.Round,
+            ) {
+                moveTo(12f, 3.5f)
+                arcTo(8.5f, 8.5f, 0f, true, true, 11.99f, 3.5f)
+            }
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(12f, 4.5f)
+                arcTo(7.5f, 7.5f, 0f, false, true, 12f, 19.5f)
+                close()
+            }
+        }
+    }
+
+    /** Biểu tượng mặt trời nét mảnh biểu thị chế độ giao diện sáng. */
+    val Sun: ImageVector by lazy {
+        buildStrokeIcon(name = "Sun") {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 1.9f,
+                strokeLineCap = StrokeCap.Round,
+            ) {
+                moveTo(12f, 7.5f)
+                arcTo(4.5f, 4.5f, 0f, true, true, 11.99f, 7.5f)
+                moveTo(12f, 2.5f)
+                lineTo(12f, 4.5f)
+                moveTo(12f, 19.5f)
+                lineTo(12f, 21.5f)
+                moveTo(2.5f, 12f)
+                lineTo(4.5f, 12f)
+                moveTo(19.5f, 12f)
+                lineTo(21.5f, 12f)
+                moveTo(5.3f, 5.3f)
+                lineTo(6.7f, 6.7f)
+                moveTo(17.3f, 17.3f)
+                lineTo(18.7f, 18.7f)
+                moveTo(18.7f, 5.3f)
+                lineTo(17.3f, 6.7f)
+                moveTo(6.7f, 17.3f)
+                lineTo(5.3f, 18.7f)
+            }
+        }
+    }
+
+    /** Biểu tượng trăng lưỡi liềm nét mảnh biểu thị chế độ giao diện tối. */
+    val Moon: ImageVector by lazy {
+        buildStrokeIcon(name = "Moon") {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 1.9f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(19.5f, 14.5f)
+                arcTo(7.5f, 7.5f, 0f, true, true, 9.5f, 4.5f)
+                arcTo(6f, 6f, 0f, false, false, 19.5f, 14.5f)
+                close()
+            }
+        }
+    }
+
     /**
      * Hàm tiện ích khởi tạo [ImageVector] chuẩn 24×24 dp dùng chung cho toàn bộ icon.
      *
