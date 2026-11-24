@@ -24,7 +24,7 @@ Trước khi thiết kế TixBox, dự án đã phân tích `references/cineseat
 - **Điểm cải tiến và khác biệt của TixBox:**
   - Bố cục phòng chiếu 192 ghế riêng (`4 | 6 | 4`, 15 hàng `A–O`, hàng đầu `A` vát hai góc 10 ghế, 70 ghế VIP, 14 ghế đôi) có tỷ lệ khung hình world `~0.80`, cân đối hơn cho cả màn hình dọc (kể cả khi có Bottom Sheet) lẫn màn hình ngang.
   - Tách riêng tài nguyên đồ họa (`SeatMapResources`), bộ vẽ thuần (`SeatMapRenderer`) và thành phần `Canvas` (`SeatMapCanvas`) thay vì gộp chung trong một tệp lớn.
-  - Sử dụng hệ thống giao diện sáng tối giản **TixBox — Clean Ticket** với bảng 4 màu chuẩn thay cho nền tối.
+  - Sử dụng hệ thống giao diện tối giản **TixBox — Clean Ticket** với ba chế độ `Theo hệ thống`, `Sáng` và `Tối` dùng chung một bảng màu cho Compose và Canvas.
 
 ## 3. Tổ chức gói mã nguồn
 
@@ -38,7 +38,8 @@ com.tixbox.app/
 │       ├── Seat.kt                 # Mô hình đối tượng ghế bất biến (không chứa tọa độ màn hình)
 │       └── ShowtimeInfo.kt         # Thông tin phim, rạp, phòng chiếu, suất chiếu giả lập
 ├── data/
-│   └── MockHallRepository.kt       # Sinh 192 ghế giả lập xác định (fixed seed) và truy vấn theo ID
+│   ├── MockHallRepository.kt       # Sinh 192 ghế giả lập xác định (fixed seed) và truy vấn theo ID
+│   └── ThemePreferenceStore.kt     # Lưu và đọc chế độ giao diện bằng SharedPreferences
 ├── geometry/
 │   ├── HallGeometry.kt             # Cấu trúc kết quả hình học bất biến (Rect ghế, lối đi, nhãn, màn chiếu)
 │   ├── HallLayoutEngine.kt         # Thuật toán bố trí tọa độ world 15 hàng A–O (4 | 6 | 4)
@@ -50,27 +51,30 @@ com.tixbox.app/
 │   │   ├── SeatMapRenderer.kt      # Hàm vẽ thuần trên DrawScope, drawSeatGraphic dùng chung, làm mờ lọc và co nhãn an toàn 200% fontScale
 │   │   ├── SeatMapGestureDetector.kt # Bộ nhận dạng cử chỉ hợp nhất trên 1 awaitEachGesture (Main + Final, hủy hoạt ảnh khi chạm)
 │   │   ├── ViewportController.kt   # Trạng thái camera UI, hoạt ảnh định vị focusOn, resetView và vòng nhấn focusPulse
-│   │   └── SeatMapCanvas.kt        # Compose Canvas duy nhất hiển thị 192 ghế + Pan/Zoom/Hit-testing cắt theo mép Bottom Sheet
+│   │   └── SeatMapCanvas.kt        # Compose Canvas duy nhất hiển thị 192 ghế + Pan/Zoom/Hit-testing cắt theo mép Bottom Sheet, hoạt ảnh ghế hiện dần và nảy khi chọn
 │   ├── components/
 │   │   ├── TixBoxIcons.kt          # Bộ biểu tượng vector nét mảnh 24 dp nội bộ theo Clean Ticket
 │   │   ├── FilterBar.kt            # Thanh chip lọc hạng ghế/trạng thái, dải lọc nổi và thẻ không có kết quả
 │   │   ├── LegendPanel.kt          # Bảng chú thích nổi 3 hạng ghế + 4 trạng thái dùng lại SeatSwatchCanvas
-│   │   └── SelectionBottomSheet.kt # Material 3 Bottom Sheet thu gọn/mở rộng, danh sách cuộn, định vị, xóa ghế, đặt vé mẫu
+│   │   ├── SelectionBottomSheet.kt # Material 3 Bottom Sheet thu gọn/mở rộng, danh sách cuộn, định vị, xóa ghế, đặt vé mẫu
+│   │   └── BookingTicketDialog.kt  # Thẻ vé hiển thị sau khi đặt vé thành công
 │   ├── format/
 │   │   ├── PriceFormatter.kt       # Định dạng tiền tệ tiếng Việt (ví dụ: 75.000 ₫)
-│   │   └── SeatLabels.kt           # Ánh xạ enum miền sang chuỗi tiếng Việt trong strings.xml
+│   │   ├── SeatLabels.kt           # Ánh xạ enum miền sang chuỗi tiếng Việt trong strings.xml
+│   │   └── BookingTicketFormatter.kt # Sinh mã đặt chỗ và dãy vạch mã vạch trang trí xác định từ danh sách ghế
 │   ├── screen/
 │   │   └── SeatMapScreen.kt        # Màn hình chính dùng BottomSheetScaffold thích ứng dọc/ngang, đồng bộ Canvas, lọc, chú thích và Sheet
 │   ├── state/
 │   │   ├── SeatFilter.kt           # Điều kiện lọc bất biến (OR trong nhóm, AND giữa hạng ghế và trạng thái)
 │   │   └── SeatMapUiState.kt       # Trạng thái UI bất biến + SeatTapFeedback + BookingConfirmation + lọc
 │   ├── theme/
-│   │   ├── Color.kt                # Bảng 4 màu cố định của Clean Ticket
+│   │   ├── Color.kt                # Bảng màu Sáng/Tối (TixBoxColorPalette), màu ghế còn trống theo hạng ghế
+│   │   ├── ThemeMode.kt            # Chế độ giao diện Theo hệ thống / Sáng / Tối
 │   │   ├── Type.kt                 # Hệ thống chữ Roboto phân cấp rõ ràng
-│   │   └── Theme.kt                # Material 3 Light Theme cố định (tắt dynamicColor)
+│   │   └── Theme.kt                # Material 3 Light/Dark theo bảng màu hiện hành (tắt dynamicColor)
 │   └── viewmodel/
 │       └── SeatMapViewModel.kt     # ViewModel + SavedStateHandle giữ StateFlow<SeatMapUiState> dùng chung Canvas ↔ Lọc ↔ Sheet
-└── MainActivity.kt                 # Khởi tạo TixBoxTheme, ViewModel và SeatMapScreen
+└── MainActivity.kt                 # Khởi tạo TixBoxTheme theo ThemeMode, đồng bộ thanh hệ thống, ViewModel và SeatMapScreen
 ```
 
 ## 4. Luồng dữ liệu và quyền sở hữu trạng thái
@@ -127,4 +131,5 @@ flowchart LR
 - **Một `Canvas` duy nhất:** Không tạo 192 Composable/View cho từng ghế.
 - **Không cấp phát lặp trong `DrawScope`:** `HallGeometry`, `Path` màn chiếu, `Stroke`, `PathEffect`, `CornerRadius` và toàn bộ `TextLayoutResult` (`rememberTextMeasurer`) được khởi tạo một lần ngoài vòng vẽ thông qua `SeatMapResources` và các hằng số dùng chung trong `SeatMapRenderer`.
 - **Cô lập pha đọc trạng thái:** `ViewportController.viewport`, `focusPulse` và `visibleHeightProvider` chỉ được đọc trong pha vẽ, pha bố cục lớp phủ và callback cử chỉ, tránh recomposition toàn màn hình khi kéo, phóng, chạy hoạt ảnh hoặc trượt Bottom Sheet.
+- **Hoạt ảnh hữu hạn:** Hiệu ứng ghế hiện dần khi mở màn hình, ghế nảy khi được chọn và vòng định vị đều có thời lượng xác định; tiến độ của chúng chỉ được đọc trong pha vẽ nên Canvas chỉ vẽ lại trong lúc hoạt ảnh chạy hoặc khi dữ liệu thay đổi. Chùm sáng màn chiếu dùng ba `Path` tạo sẵn trong `SeatMapResources`.
 - **Cắt vùng nhìn (Viewport Culling):** Bộ vẽ kiểm tra `clipRect` theo chiều cao khả kiến phía trên Bottom Sheet và cắt lọc theo `visibleWorldRect` trước khi vẽ từng ghế để bỏ qua các đối tượng nằm ngoài màn hình hoặc bị sheet che khuất.
