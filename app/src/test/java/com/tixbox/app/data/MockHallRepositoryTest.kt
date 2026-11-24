@@ -184,4 +184,26 @@ class MockHallRepositoryTest {
         val secondRun = MockHallRepository().generateSeats()
         assertEquals(firstRun, secondRun)
     }
+
+    /**
+     * Kiểm tra thông tin suất chiếu mẫu khớp đúng phim, rạp, phòng chiếu, định dạng và khung giờ đã chốt.
+     *
+     * Tác dụng:
+     * Bảo đảm tiêu đề giao diện luôn nhận đúng `Running Man 2026`, `TixBox Gigamall`,
+     * `Phòng chiếu 08 · 2D Phụ đề` và giờ chiếu `20:15 · Thứ Bảy, 29/11`.
+     *
+     * Đầu vào:
+     * Đối tượng [com.tixbox.app.domain.model.ShowtimeInfo] từ [MockHallRepository.getShowtimeInfo].
+     *
+     * Đầu ra:
+     * Xác nhận khớp đầy đủ cả 4 trường thông tin suất chiếu.
+     */
+    @Test
+    fun showtimeInfoMatchesUpdatedGigamallScreening() {
+        val info = repository.getShowtimeInfo()
+        assertEquals("Running Man 2026", info.movieTitle)
+        assertEquals("TixBox Gigamall", info.cinemaName)
+        assertEquals("Phòng chiếu 08 · 2D Phụ đề", info.hallName)
+        assertEquals("20:15 · Thứ Bảy, 29/11", info.showtimeText)
+    }
 }

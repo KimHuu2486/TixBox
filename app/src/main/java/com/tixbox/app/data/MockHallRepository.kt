@@ -72,9 +72,9 @@ class MockHallRepository(
      * @return Đối tượng [ShowtimeInfo] cố định cho suất chiếu hiện tại.
      */
     fun getShowtimeInfo(): ShowtimeInfo = ShowtimeInfo(
-        movieTitle = "Chuyến Tàu Hoàng Hôn",
-        cinemaName = "TixBox Nguyễn Trãi",
-        hallName = "Phòng chiếu 03 · 2D Phụ đề",
+        movieTitle = "Running Man 2026",
+        cinemaName = "TixBox Gigamall",
+        hallName = "Phòng chiếu 08 · 2D Phụ đề",
         showtimeText = "20:15 · Thứ Bảy, 29/11",
     )
 
@@ -187,10 +187,10 @@ class MockHallRepository(
         roll: Float,
     ): Pair<SeatAvailability, String?> {
         if (rowLabel == 'A' && (seatNumber == 1 || seatNumber == FRONT_TAPERED_COLUMNS.size)) {
-            return SeatAvailability.UNAVAILABLE to "Vị trí sát góc chiếu, tạm khóa kỹ thuật"
+            return SeatAvailability.UNAVAILABLE to "Tạm khóa góc chiếu"
         }
         if (roll < MAINTENANCE_THRESHOLD) {
-            return SeatAvailability.UNAVAILABLE to "Ghế đang bảo trì kỹ thuật"
+            return SeatAvailability.UNAVAILABLE to "Đang bảo trì"
         }
         val inCenterBlock = columnIndex in CENTER_BLOCK_COLUMN_RANGE
         val reservedCutoff = when {
