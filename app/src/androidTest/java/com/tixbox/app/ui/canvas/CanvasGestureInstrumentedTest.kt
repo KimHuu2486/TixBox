@@ -22,6 +22,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pinch
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.SavedStateHandle
 import com.tixbox.app.data.MockHallRepository
 import com.tixbox.app.domain.model.SeatAvailability
 import com.tixbox.app.geometry.HallLayoutEngine
@@ -78,7 +79,7 @@ class CanvasGestureInstrumentedTest {
      */
     @Test
     fun twoFingersBelowTouchSlopLiftedFifoDoNotFireTap() {
-        val viewModel = SeatMapViewModel()
+        val viewModel = SeatMapViewModel(SavedStateHandle())
         lateinit var controller: ViewportController
         var tapCount = 0
 
@@ -137,7 +138,7 @@ class CanvasGestureInstrumentedTest {
      */
     @Test
     fun twoFingersBelowTouchSlopLiftedLifoDoNotFireTap() {
-        val viewModel = SeatMapViewModel()
+        val viewModel = SeatMapViewModel(SavedStateHandle())
         lateinit var controller: ViewportController
         var tapCount = 0
 
@@ -352,7 +353,7 @@ class CanvasGestureInstrumentedTest {
      */
     @Test
     fun offScreenEdgeSeatReturnsEmptySpaceWhilePartiallyVisibleEdgeSeatHits() {
-        val viewModel = SeatMapViewModel()
+        val viewModel = SeatMapViewModel(SavedStateHandle())
         lateinit var controller: ViewportController
 
         composeRule.setContent {
@@ -464,7 +465,7 @@ class CanvasGestureInstrumentedTest {
      */
     @Test
     fun pixelGroundedTapAfterPanAndZoomMatchesFooterAndRenderedFocusRing() {
-        val viewModel = SeatMapViewModel()
+        val viewModel = SeatMapViewModel(SavedStateHandle())
         lateinit var controller: ViewportController
 
         composeRule.setContent {
@@ -494,6 +495,7 @@ class CanvasGestureInstrumentedTest {
         assertTrue(controller.viewport.scale > bounds.fitScale * 2.2f)
 
         // 2. Chụp ảnh Canvas thực tế TRƯỚC khi chạm và tìm tâm một ghế Còn trống trực tiếp từ pixel.
+        val visibleCanvasBottomPx = bounds.viewportRect.bottom.toInt()
         val beforeImage = composeRule.onNodeWithTag(SEAT_MAP_CANVAS_TEST_TAG).captureToImage()
         val minSeatPx = with(composeRule.density) { 24.dp.toPx() }
         val maxSeatPx = with(composeRule.density) { 120.dp.toPx() }
@@ -501,6 +503,7 @@ class CanvasGestureInstrumentedTest {
             image = beforeImage,
             minSeatPx = minSeatPx,
             maxSeatPx = maxSeatPx,
+            maxY = visibleCanvasBottomPx,
         )
         assertNotNull("Phải tìm thấy ít nhất một ghế Còn trống trong ảnh chụp Canvas sau zoom", visualSeatBox)
         val visualTapPoint = visualSeatBox!!.center
@@ -511,16 +514,21 @@ class CanvasGestureInstrumentedTest {
         }
         composeRule.waitForIdle()
 
-        // 4. Đối chiếu văn bản ở footer: mã ghế phải nằm ngay đầu dòng và ở trạng thái Còn trống.
+        // 4. Đối chiếu văn bản ở phản hồi chạm: mã ghế phải nằm ngay đầu dòng và đã chuyển sang Đang chọn.
         val footerText = readNodeText(TAP_FEEDBACK_TEST_TAG)
         assertTrue(
-            "Footer phải bắt đầu bằng mã ghế Còn trống, nhận được: '$footerText'",
-            Regex("^[A-O][0-9]{1,2} · .+ · Còn trống$").matches(footerText),
+            "Phản hồi chạm phải bắt đầu bằng mã ghế Đang chọn, nhận được: '$footerText'",
+            Regex("^[A-O][0-9]{1,2} · .+ · Đang chọn$").matches(footerText),
         )
+        assertEquals(1, viewModel.uiState.value.selectedSeatIds.size)
 
-        // 5. Chụp ảnh Canvas SAU chạm và xác nhận cụm pixel vòng nhấn #D84315 bao quanh đúng visualTapPoint.
+        // 5. Chụp ảnh Canvas SAU chạm và xác nhận cụm pixel màu nhấn #D84315 (ghế chọn + vòng nhấn) bao quanh đúng visualTapPoint.
         val afterImage = composeRule.onNodeWithTag(SEAT_MAP_CANVAS_TEST_TAG).captureToImage()
-        val ringBox = findAccentRingBounds(before = beforeImage, after = afterImage)
+        val ringBox = findAccentRingBounds(
+            before = beforeImage,
+            after = afterImage,
+            maxY = visibleCanvasBottomPx,
+        )
         assertNotNull("Ảnh sau chạm phải xuất hiện cụm pixel vòng nhấn #D84315", ringBox)
 
         val ring = ringBox!!
@@ -555,7 +563,7 @@ class CanvasGestureInstrumentedTest {
      */
     @Test
     fun consecutiveTwoSeatTapsAfterZoomUpdateFeedbackWhilePreservingViewport() {
-        val viewModel = SeatMapViewModel()
+        val viewModel = SeatMapViewModel(SavedStateHandle())
         lateinit var controller: ViewportController
 
         composeRule.setContent {
@@ -610,8 +618,13 @@ class CanvasGestureInstrumentedTest {
         val text1 = readNodeText(TAP_FEEDBACK_TEST_TAG)
         val viewport1 = controller.viewport
         val canvasBounds1 = composeRule.onNodeWithTag(SEAT_MAP_CANVAS_TEST_TAG).getUnclippedBoundsInRoot()
+        val visibleCanvasBottomPx = bounds.viewportRect.bottom.toInt()
         val imageAfterFirst = composeRule.onNodeWithTag(SEAT_MAP_CANVAS_TEST_TAG).captureToImage()
-        val ring1 = findAccentRingBounds(before = baseImage, after = imageAfterFirst)
+        val ring1 = findAccentRingBounds(
+            before = baseImage,
+            after = imageAfterFirst,
+            maxY = visibleCanvasBottomPx,
+        )
 
         assertTrue(
             "Footer lần 1 phải bắt đầu bằng ${firstSeat.seat.id}, nhận: '$text1'",
@@ -631,7 +644,11 @@ class CanvasGestureInstrumentedTest {
         val viewport2 = controller.viewport
         val canvasBounds2 = composeRule.onNodeWithTag(SEAT_MAP_CANVAS_TEST_TAG).getUnclippedBoundsInRoot()
         val imageAfterSecond = composeRule.onNodeWithTag(SEAT_MAP_CANVAS_TEST_TAG).captureToImage()
-        val ring2 = findAccentRingBounds(before = baseImage, after = imageAfterSecond)
+        val ring2 = findAccentRingBounds(
+            before = imageAfterFirst,
+            after = imageAfterSecond,
+            maxY = visibleCanvasBottomPx,
+        )
 
         assertTrue(
             "Footer lần 2 phải bắt đầu bằng ${secondSeat.seat.id}, nhận: '$text2'",
@@ -819,6 +836,7 @@ class CanvasGestureInstrumentedTest {
      * @param image Ảnh chụp bề mặt Canvas trước khi chạm.
      * @param minSeatPx Kích thước cạnh tối thiểu của một ghế ở trạng thái đã phóng (`24 dp`).
      * @param maxSeatPx Chiều cao tối đa hợp lý của một ghế ở trạng thái đã phóng.
+     * @param maxY Giới hạn tung độ tối đa thuộc vùng Canvas nhìn thấy phía trên Bottom Sheet.
      *
      * Đầu ra:
      * @return [Rect] khung ghế gần trung tâm Canvas nhất tìm thấy trong ảnh, hoặc `null` nếu không có.
@@ -827,10 +845,11 @@ class CanvasGestureInstrumentedTest {
         image: ImageBitmap,
         minSeatPx: Float,
         maxSeatPx: Float,
+        maxY: Int = Int.MAX_VALUE,
     ): Rect? {
         val pixelMap = image.toPixelMap()
         val width = pixelMap.width
-        val height = pixelMap.height
+        val height = min(pixelMap.height, maxY)
         val marginX = (width * 0.12f).toInt()
         val marginY = (height * 0.12f).toInt()
         val visited = BooleanArray(width * height)
@@ -938,15 +957,20 @@ class CanvasGestureInstrumentedTest {
      * Đầu vào:
      * @param before Ảnh chụp Canvas trước khi chạm.
      * @param after Ảnh chụp Canvas sau khi chạm.
+     * @param maxY Giới hạn tung độ tối đa thuộc vùng Canvas nhìn thấy phía trên Bottom Sheet.
      *
      * Đầu ra:
      * @return [Rect] bao quanh cụm pixel màu `#D84315`, hoặc `null` nếu không đủ pixel vòng nhấn.
      */
-    private fun findAccentRingBounds(before: ImageBitmap, after: ImageBitmap): Rect? {
+    private fun findAccentRingBounds(
+        before: ImageBitmap,
+        after: ImageBitmap,
+        maxY: Int = Int.MAX_VALUE,
+    ): Rect? {
         val beforeMap = before.toPixelMap()
         val afterMap = after.toPixelMap()
         val width = min(beforeMap.width, afterMap.width)
-        val height = min(beforeMap.height, afterMap.height)
+        val height = min(min(beforeMap.height, afterMap.height), maxY)
 
         var minX = Int.MAX_VALUE
         var minY = Int.MAX_VALUE

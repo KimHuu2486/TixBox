@@ -22,7 +22,7 @@ Tài liệu ánh xạ từng yêu cầu trong `references/De_thi_giua_ky_CNTN202
 | Pinch-to-Zoom quanh tâm hai ngón, có min/max | Neo điểm world dưới tâm hai ngón (`previousCentroid + panDelta - anchor * newScale`), giới hạn `[0.8x, 5.0x]` so với `fitScale` | `ViewportTransform.kt`, `ViewportController.kt`, `SeatMapGestureDetector.kt` | Đã kiểm thử | `ViewportTransformTest` (pinch thuần, pan+pinch, kẹp biên 1 trục) & `CanvasGestureInstrumentedTest` trên `Pixel_9` |
 | Chuyển đổi World ↔ Screen chính xác | `ViewportState` khả nghịch dùng chung giữa pha vẽ hình học, vẽ chữ và hit-testing | `ViewportTransform.kt`, `SeatMapRenderer.kt`, `SeatMapCanvas.kt` | Đã kiểm thử | `ViewportTransformTest` & kiểm chứng đối chiếu pixel ảnh thực tế trên `Pixel_9` |
 | Tap / Hit-testing chính xác sau Pan/Zoom và gần biên | `SeatHitTester` quét `HallGeometry.seatGeometries` trong tọa độ world với dung sai `3f`, ưu tiên khoảng cách tới `Rect` gốc; cử chỉ hợp nhất 1 `awaitEachGesture` chặn tap ảo | `SeatHitTester.kt`, `SeatMapGestureDetector.kt`, `SeatMapCanvas.kt` | Đã kiểm thử | `SeatHitTesterTest` (ma trận 2.880 phép thử trên 192 ghế × 5 góc nhìn) & `CanvasGestureInstrumentedTest` trên `Pixel_9` |
-| Phản hồi trực quan khi chọn/bỏ chọn, khôi phục đúng trạng thái cũ | Phase 2 đã có phản hồi chạm kiểm chứng `SeatTapFeedback` (footer + vòng nhấn `#D84315`); chọn/bỏ chọn `selectedSeatIds` sẽ hoàn thiện ở Phase 3 | `SeatMapUiState.kt`, `SeatMapViewModel.kt`, `SeatMapRenderer.kt` | Đang thực hiện | Phase 2 đã kiểm thử `SeatTapFeedback` & giữ nguyên góc nhìn; luồng chọn/bỏ chọn hoàn thiện ở Phase 3 |
+| Phản hồi trực quan khi chọn/bỏ chọn, khôi phục đúng trạng thái cũ | Chọn/bỏ chọn `AVAILABLE ↔ SELECTED` suy dẫn từ `selectedSeatIds` (không biến đổi dữ liệu gốc); `RESERVED`/`UNAVAILABLE` chỉ xem thông tin + lý do; vòng nhấn `#D84315` đồng bộ từ `SeatTapFeedback` | `SeatMapUiState.kt`, `SeatMapViewModel.kt`, `SeatMapRenderer.kt`, `SelectionBottomSheet.kt` | Đã kiểm thử | `SeatMapViewModelTest` & `SelectionBottomSheetInstrumentedTest` trên `Pixel_9` |
 
 ## 3. Công cụ hỗ trợ & Expandable Bottom Sheet (20%)
 
@@ -31,22 +31,22 @@ Tài liệu ánh xạ từng yêu cầu trong `references/De_thi_giua_ky_CNTN202
 | Bảng chú thích (Legend) dễ truy cập, không che bản đồ | Panel chú thích đóng/mở gọn giải thích 3 loại ghế + 4 trạng thái | `LegendPanel.kt`, `SeatMapScreen.kt` | Chưa thực hiện | Kiểm tra trực quan dọc & ngang (Phase 4) |
 | Bộ lọc hoặc tìm kiếm, hiển thị điều kiện đang lọc, xóa lọc và thông báo rỗng | Chip lọc theo loại ghế và trạng thái; làm mờ ghế không khớp, giữ nguyên danh sách đang chọn | `FilterBar.kt`, `SeatMapUiState.kt`, `SeatMapViewModel.kt` | Chưa thực hiện | Unit test bộ lọc & trường hợp 0 kết quả (Phase 4) |
 | Reset View mượt, không tự xóa lựa chọn/bộ lọc | Nút đặt lại góc nhìn chạy animation về `defaultViewport` | `ViewportController.kt`, `SeatMapScreen.kt` | Chưa thực hiện | Kiểm thử trạng thái sau reset (Phase 4) |
-| Expandable Bottom Sheet (thu gọn, mở rộng cuộn được, định vị, xóa mục, đặt vé mẫu) | Material 3 `BottomSheetScaffold` giới hạn chiều cao tối đa ~60%, danh sách `LazyColumn` | `SelectionBottomSheet.kt`, `SeatMapScreen.kt` | Chưa thực hiện | Kiểm thử đồng bộ 2 chiều Canvas ↔ Bottom Sheet (Phase 3) |
+| Expandable Bottom Sheet (thu gọn, mở rộng cuộn được, định vị, xóa mục, đặt vé mẫu) | Material 3 `BottomSheetScaffold` giới hạn chiều cao tối đa ~56%, tóm tắt thu gọn + `LazyColumn` mở rộng, định vị thu gọn sheet rồi phóng + vòng nhấn (kể cả `O7`), xóa tức thì, bỏ chọn hết, đặt vé giả lập | `SelectionBottomSheet.kt`, `SeatMapScreen.kt`, `ViewportController.kt` | Đã kiểm thử | `SelectionBottomSheetInstrumentedTest` (cắt vùng Canvas, định vị `O7`, xóa ghế, đặt vé, hủy hoạt ảnh giữa chừng) trên `Pixel_9` |
 
 ## 4. Kiến trúc & Quản lý trạng thái (15%)
 
 | Hạng mục đề thi | Kế hoạch triển khai trong TixBox | Mô-đun / Tệp liên quan | Trạng thái | Phương thức kiểm chứng |
 | --- | --- | --- | --- | --- |
-| Tách biệt dữ liệu, hình học, trạng thái và lớp vẽ | Kiến trúc phân tầng `domain/`, `data/`, `geometry/`, `ui/state`, `ui/viewmodel`, `ui/canvas` | Toàn bộ cây `com.tixbox.app` | Đã kiểm thử | Rà soát phụ thuộc giữa các lớp và unit test độc lập từng tầng |
-| Nguồn dữ liệu thống nhất (`StateFlow`) | `SeatMapViewModel` phát `StateFlow<SeatMapUiState>` | `SeatMapViewModel.kt`, `SeatMapUiState.kt` | Đã kiểm thử | Unit test `SeatMapViewModelTest` và biên dịch tích hợp màn hình |
-| Giữ nguyên danh sách đang chọn khi xoay màn hình | Lưu trữ trạng thái trong `ViewModel` + `SavedStateHandle` | `SeatMapViewModel.kt` | Chưa thực hiện | Unit test khôi phục trạng thái & kiểm tra xoay máy (Phase 3–4) |
+| Tách biệt dữ liệu, hình học, trạng thái và lớp vẽ | Kiến trúc phân tầng `domain/`, `data/`, `geometry/`, `ui/state`, `ui/viewmodel`, `ui/canvas`, `ui/components` | Toàn bộ cây `com.tixbox.app` | Đã kiểm thử | Rà soát phụ thuộc giữa các lớp và unit test độc lập từng tầng |
+| Nguồn dữ liệu thống nhất (`StateFlow`) | `SeatMapViewModel` phát `StateFlow<SeatMapUiState>` dùng chung cho Canvas và Bottom Sheet | `SeatMapViewModel.kt`, `SeatMapUiState.kt` | Đã kiểm thử | Unit test `SeatMapViewModelTest` và kiểm thử tích hợp hai chiều |
+| Giữ nguyên danh sách đang chọn khi xoay màn hình | `SeatMapViewModel(SavedStateHandle)` lưu khóa tương thích `Bundle`, làm sạch dữ liệu khi khôi phục; `BottomSheetScaffoldState` giữ trạng thái mở rộng | `SeatMapViewModel.kt`, `SeatMapScreen.kt` | Đã kiểm thử | `SeatMapViewModelTest` (round-trip & dữ liệu bẩn) và `MainActivityStateRestorationInstrumentedTest` (`recreate` + xoay dọc/ngang trên `Pixel_9`) |
 | Giao diện ổn định ở cả chế độ dọc và ngang | Bố cục thích ứng theo `LocalConfiguration.current.orientation` | `SeatMapScreen.kt`, `SeatMapCanvas.kt` | Chưa thực hiện | Kiểm tra hiển thị trên emulator dọc & ngang (Phase 4) |
 
 ## 5. Chất lượng mã nguồn & Hồ sơ nộp bài (15%)
 
 | Hạng mục đề thi | Kế hoạch triển khai trong TixBox | Mô-đun / Tệp liên quan | Trạng thái | Phương thức kiểm chứng |
 | --- | --- | --- | --- | --- |
-| Mã nguồn sạch, KDoc tiếng Việt đầy đủ, kiểm thử đơn vị | Phủ 100% KDoc tiếng Việt (`Tác dụng`, `Đầu vào`, `Đầu ra`) và chạy kiểm thử tự động | Toàn bộ `app/src/main`, `app/src/test`, `app/src/androidTest` | Đã kiểm thử | Audit KDoc đạt 100% (32 tệp / 145 khai báo); 32/32 unit test JVM & 9/9 instrumented test trên `Pixel_9` đạt ở Phase 2 |
+| Mã nguồn sạch, KDoc tiếng Việt đầy đủ, kiểm thử đơn vị | Phủ 100% KDoc tiếng Việt (`Tác dụng`, `Đầu vào`, `Đầu ra`) và chạy kiểm thử tự động | Toàn bộ `app/src/main`, `app/src/test`, `app/src/androidTest` | Đã kiểm thử | Audit KDoc đạt 100% (36 tệp / 186 khai báo); 37/37 unit test JVM & 13/13 instrumented test trên `Pixel_9` đạt ở Phase 3 |
 | Lịch sử Git tối thiểu 5–7 commit có ý nghĩa | Thực hiện từng mốc Phase 1 → Phase 5 theo chủ động của sinh viên | Git repository | Chưa thực hiện | Kiểm tra `git log` trước khi nộp (Phase 5) |
 | Video minh họa 1–5 phút đầy đủ tính năng | Quay luồng đầy đủ trên thiết bị/emulator sau Phase 4 | Kịch bản demo & video ngoài repo | Chưa thực hiện | Xem lại toàn bộ video theo checklist đề thi (Phase 5) |
 | `README.md` và Nhật ký sử dụng AI Agent đầy đủ | Trình bày kiến trúc, công thức tọa độ, hit-testing, hiệu năng, link video, nhật ký AI | `README.md` | Chưa thực hiện | Đối chiếu mục 5.4 & 5.5 của đề thi (Phase 5) |

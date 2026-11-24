@@ -5,8 +5,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.drawText
@@ -23,26 +26,46 @@ import com.tixbox.app.ui.theme.TixBoxColors
  *
  * Tác dụng:
  * Tách hoàn toàn logic đồ họa Canvas khỏi tầng dữ liệu, ViewModel và Composable màn hình.
- * Sử dụng chung [ViewportState] với bộ hit-testing cho cả pha hình học (`withTransform`)
- * lẫn pha vẽ chữ ở tọa độ màn hình (nhãn màn chiếu, phân khu, hàng và số ghế khi phóng lớn).
+ * Sử dụng chung [ViewportState] và vùng nhìn thực tế `visibleWorld` (cắt theo mép trên Bottom Sheet)
+ * với bộ hit-testing cho cả pha hình học (`withTransform`) lẫn pha vẽ chữ ở tọa độ màn hình,
+ * đồng thời cung cấp hàm [drawSeatGraphic] tái sử dụng trực tiếp cho biểu tượng ghế trong Bottom Sheet
+ * và bảng chú giải.
  *
  * Đầu vào:
- * Không lưu trạng thái nội bộ; nhận hình học, trạng thái UI, tài nguyên cache,
- * [ViewportState] và ngưỡng kích thước hiển thị số ghế qua hàm [renderHall].
+ * Không lưu trạng thái nội bộ; nhận hình học, trạng thái UI, tài nguyên cache, [ViewportState],
+ * ngưỡng kích thước hiển thị số ghế, chiều cao vùng Canvas hiển thị và tiến độ vòng nhấn qua [renderHall].
  *
  * Đầu ra:
- * Thực hiện các lệnh vẽ trực tiếp lên [DrawScope] của Compose Canvas duy nhất.
+ * Thực hiện các lệnh vẽ trực tiếp lên [DrawScope] của Compose Canvas duy nhất hoặc các Canvas mẫu nhỏ.
  */
 object SeatMapRenderer {
     /** Độ mở rộng vòng nhấn `#D84315` ra ngoài mỗi cạnh ghế trong hệ tọa độ thế giới. */
     private const val FOCUS_RING_OUTSET = 3f
 
+    /** Biên độ mở rộng tối đa của vòng nhấn lan định vị ghế trong hệ tọa độ thế giới. */
+    private const val FOCUS_PULSE_MAX_EXPANSION = 12f
+
+    /** Bộ bút vẽ và bo góc dùng chung cho [drawSeatGraphic] khi vẽ cả trên sơ đồ lẫn mẫu chú giải. */
+    private val sharedStandardStroke = Stroke(width = 1.5f)
+    private val sharedVipStroke = Stroke(width = 2.2f)
+    private val sharedCoupleStroke = Stroke(width = 1.8f)
+    private val sharedReservedStroke = Stroke(width = 1.0f)
+    private val sharedUnavailableStroke = Stroke(
+        width = 1.3f,
+        pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.5f, 2.5f)),
+    )
+    private val sharedStandardCorner = CornerRadius(5f, 5f)
+    private val sharedVipCorner = CornerRadius(6f, 6f)
+    private val sharedCoupleCorner = CornerRadius(7f, 7f)
+    private val sharedDetailCorner = CornerRadius(1.5f, 1.5f)
+
     /**
      * Vẽ toàn bộ phòng chiếu gồm màn chiếu, lối đi, đường phân khu, 192 ghế, vòng nhấn và các nhãn chữ.
      *
      * Tác dụng:
-     * Phối hợp pha vẽ hình học trong tọa độ thế giới (có cắt lọc theo `visibleWorld` tính từ
-     * [ViewportState.screenToWorld]) và pha vẽ nhãn chữ trong tọa độ màn hình (tính từ [ViewportState.worldToScreen]).
+     * Cắt khung vẽ theo [visibleCanvasHeightPx] (phần Canvas phía trên mép thực tế của Bottom Sheet),
+     * tính `visibleWorld` thống nhất với bộ hit-testing rồi thực hiện pha vẽ hình học trong tọa độ thế giới
+     * và pha vẽ nhãn chữ trong tọa độ màn hình.
      *
      * Đầu vào:
      * @param geometry Hình học đã tính sẵn của 192 ghế, lối đi, nhãn và màn chiếu.
@@ -50,9 +73,11 @@ object SeatMapRenderer {
      * @param resources Bộ tài nguyên đồ họa và văn bản đã đo sẵn từ [SeatMapResources].
      * @param viewport Phép biến đổi `world ↔ screen` dùng chung với hit-testing.
      * @param minSeatNumberWidthPx Ngưỡng bề rộng ghế tối thiểu (pixel màn hình, tương ứng `24.dp`) để bắt đầu xét vẽ số ghế.
+     * @param visibleCanvasHeightPx Chiều cao vùng Canvas còn nhìn thấy phía trên Bottom Sheet (pixel).
+     * @param focusPulseProgress Tiến độ vòng nhấn định vị ghế (`0f..1f`; `1f` là tắt vòng lan).
      *
      * Đầu ra:
-     * Vẽ hoàn chỉnh một khung hình sơ đồ phòng chiếu lên [DrawScope] hiện hành.
+     * Vẽ hoàn chỉnh một khung hình sơ đồ phòng chiếu lên [DrawScope] hiện hành trong đúng vùng hiển thị.
      */
     fun DrawScope.renderHall(
         geometry: HallGeometry,
@@ -60,49 +85,67 @@ object SeatMapRenderer {
         resources: SeatMapResources,
         viewport: ViewportState,
         minSeatNumberWidthPx: Float,
+        visibleCanvasHeightPx: Float = size.height,
+        focusPulseProgress: Float = 1f,
     ) {
-        val visibleWorld = viewport.visibleWorldRect(canvasWidth = size.width, canvasHeight = size.height)
+        val effectiveVisibleHeight = visibleCanvasHeightPx.coerceIn(0f, size.height)
+        if (effectiveVisibleHeight <= 0f) return
+
+        val visibleWorld = viewport.visibleWorldRect(
+            canvasWidth = size.width,
+            canvasHeight = effectiveVisibleHeight,
+        )
         val focusedSeatId = uiState.focusedSeatId
 
-        withTransform({
-            translate(left = viewport.offset.x, top = viewport.offset.y)
-            scale(scaleX = viewport.scale, scaleY = viewport.scale, pivot = Offset.Zero)
-        }) {
-            drawScreen(resources = resources)
-            drawAisles(aisles = geometry.verticalAisles, aisleCorner = resources.aisleCorner)
-            drawSectionDividers(geometry = geometry)
+        clipRect(
+            left = 0f,
+            top = 0f,
+            right = size.width,
+            bottom = effectiveVisibleHeight,
+        ) {
+            withTransform({
+                translate(left = viewport.offset.x, top = viewport.offset.y)
+                scale(scaleX = viewport.scale, scaleY = viewport.scale, pivot = Offset.Zero)
+            }) {
+                drawScreen(resources = resources)
+                drawAisles(aisles = geometry.verticalAisles, aisleCorner = resources.aisleCorner)
+                drawSectionDividers(geometry = geometry)
 
-            val seatGeometries = geometry.seatGeometries
-            for (index in seatGeometries.indices) {
-                val item = seatGeometries[index]
-                if (!item.rect.overlaps(visibleWorld)) continue
-                val availability = uiState.effectiveAvailability(item.seat)
-                drawSeat(
-                    rect = item.rect,
-                    category = item.seat.category,
-                    availability = availability,
-                    resources = resources,
-                )
-                if (item.seat.id == focusedSeatId) {
-                    drawFocusRing(rect = item.rect, resources = resources)
+                val seatGeometries = geometry.seatGeometries
+                for (index in seatGeometries.indices) {
+                    val item = seatGeometries[index]
+                    if (!item.rect.overlaps(visibleWorld)) continue
+                    val availability = uiState.effectiveAvailability(item.seat)
+                    drawSeatGraphic(
+                        rect = item.rect,
+                        category = item.seat.category,
+                        availability = availability,
+                    )
+                    if (item.seat.id == focusedSeatId) {
+                        drawFocusRing(
+                            rect = item.rect,
+                            resources = resources,
+                            pulseProgress = focusPulseProgress,
+                        )
+                    }
                 }
             }
+
+            drawLabelsInScreenSpace(
+                geometry = geometry,
+                resources = resources,
+                viewport = viewport,
+            )
+
+            drawSeatNumbersInScreenSpace(
+                geometry = geometry,
+                uiState = uiState,
+                resources = resources,
+                viewport = viewport,
+                visibleWorld = visibleWorld,
+                minSeatNumberWidthPx = minSeatNumberWidthPx,
+            )
         }
-
-        drawLabelsInScreenSpace(
-            geometry = geometry,
-            resources = resources,
-            viewport = viewport,
-        )
-
-        drawSeatNumbersInScreenSpace(
-            geometry = geometry,
-            uiState = uiState,
-            resources = resources,
-            viewport = viewport,
-            visibleWorld = visibleWorld,
-            minSeatNumberWidthPx = minSeatNumberWidthPx,
-        )
     }
 
     /**
@@ -225,15 +268,16 @@ object SeatMapRenderer {
     }
 
     /**
-     * Vẽ vòng nhấn màu nhấn `#D84315` bao quanh ghế vừa được chạm để kiểm chứng vị trí.
+     * Vẽ vòng nhấn màu nhấn `#D84315` (và vòng lan định vị nếu đang chạy) bao quanh ghế vừa được chạm.
      *
      * Tác dụng:
-     * Làm nổi bật ghế đang được phản hồi bởi [com.tixbox.app.ui.state.SeatTapFeedback.SeatHit]
-     * mà không thay đổi trạng thái khả dụng của ghế sang `SELECTED`.
+     * Làm nổi bật ghế đang được phản hồi bởi [com.tixbox.app.ui.state.SeatTapFeedback.SeatHit],
+     * đồng thời vẽ thêm vòng lan mờ dần khi người dùng định vị ghế từ Bottom Sheet.
      *
      * Đầu vào:
      * @param rect Khung hình chữ nhật của ghế vừa chạm trong hệ tọa độ thế giới.
      * @param resources Bộ tài nguyên cung cấp [SeatMapResources.focusRingStroke] và [SeatMapResources.focusRingCorner].
+     * @param pulseProgress Tiến độ vòng lan định vị trong khoảng `[0f, 1f]` (`1f` là không vẽ vòng lan).
      *
      * Đầu ra:
      * Vẽ viền chữ nhật bo góc mở rộng [FOCUS_RING_OUTSET] quanh ghế trên [DrawScope].
@@ -241,6 +285,7 @@ object SeatMapRenderer {
     private fun DrawScope.drawFocusRing(
         rect: Rect,
         resources: SeatMapResources,
+        pulseProgress: Float = 1f,
     ) {
         drawRoundRect(
             color = TixBoxColors.TicketAccent,
@@ -249,51 +294,64 @@ object SeatMapRenderer {
             cornerRadius = resources.focusRingCorner,
             style = resources.focusRingStroke,
         )
+        if (pulseProgress in 0f..0.999f) {
+            val pulseOutset = FOCUS_RING_OUTSET + FOCUS_PULSE_MAX_EXPANSION * pulseProgress
+            val pulseAlpha = (1f - pulseProgress) * 0.75f
+            drawRoundRect(
+                color = TixBoxColors.TicketAccent.copy(alpha = pulseAlpha),
+                topLeft = Offset(rect.left - pulseOutset, rect.top - pulseOutset),
+                size = Size(rect.width + pulseOutset * 2f, rect.height + pulseOutset * 2f),
+                cornerRadius = resources.focusRingCorner,
+                style = resources.focusRingStroke,
+            )
+        }
     }
 
     /**
      * Vẽ một đối tượng ghế trong hệ tọa độ thế giới, phân biệt độc lập cả loại ghế lẫn trạng thái.
      *
      * Tác dụng:
-     * Kết hợp hình dáng theo [SeatCategory] với mã hóa trạng thái theo [SeatAvailability]
-     * bằng đúng 4 màu cốt lõi của Clean Ticket.
+     * Dùng chung làm hàm đồ họa duy nhất cho cả sơ đồ 192 ghế trên Canvas chính lẫn các ô mẫu thu nhỏ
+     * trong Bottom Sheet và bảng chú giải, đảm bảo đồng nhất 100% về hình dáng, nét viền, ký hiệu
+     * và hệ 4 màu Clean Ticket. Hỗ trợ [alpha] để làm mờ mượt các ghế ngoài bộ lọc ở Phase 4.
      *
      * Đầu vào:
      * @param rect Khung hình chữ nhật của ghế trong hệ tọa độ thế giới.
      * @param category Hạng ghế quyết định hình học khung và chi tiết tựa.
      * @param availability Trạng thái khả dụng quyết định màu nền, kiểu viền và ký hiệu bên trong.
-     * @param resources Bộ bút vẽ và bán kính góc đã tạo sẵn.
+     * @param alpha Hệ số độ mờ áp dụng đồng đều cho toàn bộ thành phần của ghế (mặc định `1f`).
      *
      * Đầu ra:
      * Vẽ đầy đủ hình dáng và trạng thái một ghế lên [DrawScope].
      */
-    private fun DrawScope.drawSeat(
+    internal fun DrawScope.drawSeatGraphic(
         rect: Rect,
         category: SeatCategory,
         availability: SeatAvailability,
-        resources: SeatMapResources,
+        alpha: Float = 1f,
     ) {
         val corner = when (category) {
-            SeatCategory.STANDARD -> resources.standardCorner
-            SeatCategory.VIP -> resources.vipCorner
-            SeatCategory.COUPLE -> resources.coupleCorner
+            SeatCategory.STANDARD -> sharedStandardCorner
+            SeatCategory.VIP -> sharedVipCorner
+            SeatCategory.COUPLE -> sharedCoupleCorner
         }
+        val clampedAlpha = alpha.coerceIn(0f, 1f)
 
         when (availability) {
             SeatAvailability.AVAILABLE -> {
                 drawRoundRect(
-                    color = TixBoxColors.CleanWhite,
+                    color = TixBoxColors.CleanWhite.copy(alpha = clampedAlpha),
                     topLeft = rect.topLeft,
                     size = rect.size,
                     cornerRadius = corner,
                 )
                 val outlineStroke = when (category) {
-                    SeatCategory.STANDARD -> resources.standardSeatStroke
-                    SeatCategory.VIP -> resources.vipSeatStroke
-                    SeatCategory.COUPLE -> resources.coupleSeatStroke
+                    SeatCategory.STANDARD -> sharedStandardStroke
+                    SeatCategory.VIP -> sharedVipStroke
+                    SeatCategory.COUPLE -> sharedCoupleStroke
                 }
                 drawRoundRect(
-                    color = TixBoxColors.CleanInk,
+                    color = TixBoxColors.CleanInk.copy(alpha = clampedAlpha),
                     topLeft = rect.topLeft,
                     size = rect.size,
                     cornerRadius = corner,
@@ -303,46 +361,50 @@ object SeatMapRenderer {
 
             SeatAvailability.SELECTED -> {
                 drawRoundRect(
-                    color = TixBoxColors.TicketAccent,
+                    color = TixBoxColors.TicketAccent.copy(alpha = clampedAlpha),
                     topLeft = rect.topLeft,
                     size = rect.size,
                     cornerRadius = corner,
                 )
-                drawSelectedCheckmark(rect = rect)
+                drawSelectedCheckmark(rect = rect, alpha = clampedAlpha)
             }
 
             SeatAvailability.RESERVED -> {
                 drawRoundRect(
-                    color = TixBoxColors.CleanNeutral,
+                    color = TixBoxColors.CleanNeutral.copy(alpha = clampedAlpha),
                     topLeft = rect.topLeft,
                     size = rect.size,
                     cornerRadius = corner,
                 )
                 drawRoundRect(
-                    color = TixBoxColors.ReservedSeatBorder,
+                    color = TixBoxColors.ReservedSeatBorder.copy(
+                        alpha = TixBoxColors.ReservedSeatBorder.alpha * clampedAlpha,
+                    ),
                     topLeft = rect.topLeft,
                     size = rect.size,
                     cornerRadius = corner,
-                    style = resources.reservedSeatStroke,
+                    style = sharedReservedStroke,
                 )
-                drawReservedDash(rect = rect)
+                drawReservedDash(rect = rect, alpha = clampedAlpha)
             }
 
             SeatAvailability.UNAVAILABLE -> {
                 drawRoundRect(
-                    color = TixBoxColors.CleanNeutral,
+                    color = TixBoxColors.CleanNeutral.copy(alpha = clampedAlpha),
                     topLeft = rect.topLeft,
                     size = rect.size,
                     cornerRadius = corner,
                 )
                 drawRoundRect(
-                    color = TixBoxColors.UnavailableSeatBorder,
+                    color = TixBoxColors.UnavailableSeatBorder.copy(
+                        alpha = TixBoxColors.UnavailableSeatBorder.alpha * clampedAlpha,
+                    ),
                     topLeft = rect.topLeft,
                     size = rect.size,
                     cornerRadius = corner,
-                    style = resources.unavailableSeatStroke,
+                    style = sharedUnavailableStroke,
                 )
-                drawUnavailableCross(rect = rect)
+                drawUnavailableCross(rect = rect, alpha = clampedAlpha)
             }
         }
 
@@ -350,7 +412,8 @@ object SeatMapRenderer {
             rect = rect,
             category = category,
             availability = availability,
-            detailCorner = resources.detailCorner,
+            detailCorner = sharedDetailCorner,
+            alpha = clampedAlpha,
         )
     }
 
@@ -366,6 +429,7 @@ object SeatMapRenderer {
      * @param category Hạng ghế cần vẽ chi tiết cấu trúc.
      * @param availability Trạng thái hiện tại để chọn màu chi tiết hài hòa với nền ghế.
      * @param detailCorner Bán kính bo góc cho thanh tựa/đệm ghế.
+     * @param alpha Hệ số độ mờ nhân vào kênh alpha của màu chi tiết.
      *
      * Đầu ra:
      * Vẽ chi tiết kiến trúc ghế lên [DrawScope].
@@ -375,13 +439,15 @@ object SeatMapRenderer {
         category: SeatCategory,
         availability: SeatAvailability,
         detailCorner: CornerRadius,
+        alpha: Float,
     ) {
-        val detailColor = when (availability) {
+        val baseColor = when (availability) {
             SeatAvailability.AVAILABLE -> TixBoxColors.CleanInk
             SeatAvailability.SELECTED -> TixBoxColors.CleanWhite
             SeatAvailability.RESERVED -> TixBoxColors.ReservedSeatMark
             SeatAvailability.UNAVAILABLE -> TixBoxColors.UnavailableSeatBorder
         }
+        val detailColor = baseColor.copy(alpha = baseColor.alpha * alpha)
 
         when (category) {
             SeatCategory.STANDARD -> {
@@ -447,24 +513,26 @@ object SeatMapRenderer {
      *
      * Đầu vào:
      * @param rect Khung ghế trong hệ tọa độ thế giới.
+     * @param alpha Hệ số độ mờ áp dụng cho dấu tích.
      *
      * Đầu ra:
      * Vẽ hai đoạn nét tạo thành dấu tích màu [TixBoxColors.CleanWhite].
      */
-    private fun DrawScope.drawSelectedCheckmark(rect: Rect) {
+    private fun DrawScope.drawSelectedCheckmark(rect: Rect, alpha: Float) {
         val center = rect.center
         val start = Offset(center.x - 4.5f, center.y)
         val pivot = Offset(center.x - 1.2f, center.y + 3.4f)
         val end = Offset(center.x + 5.2f, center.y - 3.6f)
+        val strokeColor = TixBoxColors.CleanWhite.copy(alpha = alpha)
         drawLine(
-            color = TixBoxColors.CleanWhite,
+            color = strokeColor,
             start = start,
             end = pivot,
             strokeWidth = 2.2f,
             cap = StrokeCap.Round,
         )
         drawLine(
-            color = TixBoxColors.CleanWhite,
+            color = strokeColor,
             start = pivot,
             end = end,
             strokeWidth = 2.2f,
@@ -481,15 +549,18 @@ object SeatMapRenderer {
      *
      * Đầu vào:
      * @param rect Khung ghế trong hệ tọa độ thế giới.
+     * @param alpha Hệ số độ mờ nhân vào màu dấu gạch ngang.
      *
      * Đầu ra:
      * Vẽ một đoạn thẳng ngang gọn tại tâm ghế.
      */
-    private fun DrawScope.drawReservedDash(rect: Rect) {
+    private fun DrawScope.drawReservedDash(rect: Rect, alpha: Float) {
         val center = rect.center
         val halfLength = if (rect.width > HallLayoutEngine.SEAT_WIDTH * 1.5f) 8f else 4.5f
         drawLine(
-            color = TixBoxColors.ReservedSeatMark,
+            color = TixBoxColors.ReservedSeatMark.copy(
+                alpha = TixBoxColors.ReservedSeatMark.alpha * alpha,
+            ),
             start = Offset(center.x - halfLength, center.y - 0.5f),
             end = Offset(center.x + halfLength, center.y - 0.5f),
             strokeWidth = 1.8f,
@@ -505,22 +576,26 @@ object SeatMapRenderer {
      *
      * Đầu vào:
      * @param rect Khung ghế trong hệ tọa độ thế giới.
+     * @param alpha Hệ số độ mờ nhân vào màu dấu X.
      *
      * Đầu ra:
      * Vẽ hai đường chéo cắt nhau tại tâm ghế bằng màu [TixBoxColors.UnavailableSeatMark].
      */
-    private fun DrawScope.drawUnavailableCross(rect: Rect) {
+    private fun DrawScope.drawUnavailableCross(rect: Rect, alpha: Float) {
         val center = rect.center
         val radius = 4.6f
+        val crossColor = TixBoxColors.UnavailableSeatMark.copy(
+            alpha = TixBoxColors.UnavailableSeatMark.alpha * alpha,
+        )
         drawLine(
-            color = TixBoxColors.UnavailableSeatMark,
+            color = crossColor,
             start = Offset(center.x - radius, center.y - radius - 0.5f),
             end = Offset(center.x + radius, center.y + radius - 0.5f),
             strokeWidth = 1.8f,
             cap = StrokeCap.Round,
         )
         drawLine(
-            color = TixBoxColors.UnavailableSeatMark,
+            color = crossColor,
             start = Offset(center.x + radius, center.y - radius - 0.5f),
             end = Offset(center.x - radius, center.y + radius - 0.5f),
             strokeWidth = 1.8f,

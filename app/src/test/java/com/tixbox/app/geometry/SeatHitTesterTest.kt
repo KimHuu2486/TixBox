@@ -2,6 +2,7 @@ package com.tixbox.app.geometry
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.lifecycle.SavedStateHandle
 import com.tixbox.app.data.MockHallRepository
 import com.tixbox.app.domain.model.SeatCategory
 import com.tixbox.app.ui.canvas.SeatMapRenderer
@@ -381,7 +382,7 @@ class SeatHitTesterTest {
         )
         assertNull("Ghế E6 khuất hoàn toàn ngoài biên trái không được nhận chạm tại (8, 940)", offScreenHit)
 
-        val viewModel = SeatMapViewModel()
+        val viewModel = SeatMapViewModel(SavedStateHandle())
         viewModel.onCanvasTapped(offScreenHit?.seat?.id)
         assertEquals(SeatTapFeedback.EmptySpace, viewModel.uiState.value.tapFeedback)
         assertNull(viewModel.uiState.value.focusedSeatId)

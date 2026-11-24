@@ -176,6 +176,32 @@ data class ViewportState(
     companion object {
         /** Trạng thái đồng nhất (`scale = 1f`, `offset = (0, 0)`). */
         val Identity: ViewportState = ViewportState()
+
+        /**
+         * Nội suy tuyến tính giữa hai trạng thái [ViewportState] phục vụ animation camera mượt.
+         *
+         * Tác dụng:
+         * Tính tỷ lệ phóng và độ dịch chuyển trung gian theo tham số [fraction] (`0f..1f`)
+         * dùng cho thao tác định vị ghế (`focusOn`) và đặt lại góc nhìn (`resetView`).
+         *
+         * Đầu vào:
+         * @param start Trạng thái camera lúc bắt đầu hoạt ảnh.
+         * @param target Trạng thái camera đích.
+         * @param fraction Tiến độ nội suy trong khoảng `[0f, 1f]`.
+         *
+         * Đầu ra:
+         * @return Trạng thái [ViewportState] trung gian tại thời điểm [fraction].
+         */
+        fun lerp(start: ViewportState, target: ViewportState, fraction: Float): ViewportState {
+            val t = fraction.coerceIn(0f, 1f)
+            return ViewportState(
+                scale = start.scale + (target.scale - start.scale) * t,
+                offset = Offset(
+                    x = start.offset.x + (target.offset.x - start.offset.x) * t,
+                    y = start.offset.y + (target.offset.y - start.offset.y) * t,
+                ),
+            )
+        }
     }
 }
 
@@ -237,6 +263,30 @@ data class ViewportBounds(
             y = viewportRect.center.y - worldBounds.center.y * fitScale,
         )
         return ViewportState(scale = fitScale, offset = defaultOffset)
+    }
+
+    /**
+     * Tính trạng thái góc nhìn đưa điểm thế giới [worldPoint] vào giữa [viewportRect] ở tỷ lệ [targetScale],
+     * sau đó kẹp biên hợp lệ hai trục.
+     *
+     * Tác dụng:
+     * Phục vụ thao tác định vị ghế từ Bottom Sheet: các ghế ở giữa phòng sẽ nằm đúng tâm khung nhìn,
+     * còn ghế sát biên/cuối sơ đồ (như `O7`) được kẹp mượt sát biên để toàn bộ ghế luôn hiển thị phía trên sheet.
+     *
+     * Đầu vào:
+     * @param worldPoint Điểm đích trong hệ tọa độ thế giới (ví dụ tâm khung ghế).
+     * @param targetScale Tỷ lệ phóng mong muốn (tự động kẹp vào `[minScale, maxScale]`).
+     *
+     * Đầu ra:
+     * @return Trạng thái [ViewportState] đã kẹp hợp lệ trong [ViewportBounds].
+     */
+    fun centeredOn(worldPoint: Offset, targetScale: Float): ViewportState {
+        val clampedScale = targetScale.coerceIn(minScale, maxScale)
+        val rawOffset = Offset(
+            x = viewportRect.center.x - worldPoint.x * clampedScale,
+            y = viewportRect.center.y - worldPoint.y * clampedScale,
+        )
+        return clamp(ViewportState(scale = clampedScale, offset = rawOffset))
     }
 
     /**

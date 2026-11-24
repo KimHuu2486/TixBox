@@ -1,0 +1,141 @@
+package com.tixbox.app.ui.components
+
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.unit.dp
+
+/**
+ * Bộ biểu tượng vector tối giản đồng bộ với hệ thống thiết kế TixBox — Clean Ticket.
+ *
+ * Tác dụng:
+ * Cung cấp các biểu tượng nét mảnh chuẩn 24 dp dựng trực tiếp bằng [ImageVector.Builder]
+ * để không cần bổ sung thư viện ngoài `material-icons-extended` vào cấu hình Gradle.
+ *
+ * Đầu vào:
+ * Không nhận tham số khởi tạo; truy xuất các biểu tượng qua thuộc tính tĩnh khởi tạo lười.
+ *
+ * Đầu ra:
+ * Các đối tượng [ImageVector] dùng cho [SelectionBottomSheet] và các thanh công cụ UI.
+ */
+object TixBoxIcons {
+    /** Biểu tượng mũi tên hướng lên để mở rộng Bottom Sheet. */
+    val ChevronUp: ImageVector by lazy {
+        buildStrokeIcon(name = "ChevronUp") {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(6f, 15f)
+                lineTo(12f, 9f)
+                lineTo(18f, 15f)
+            }
+        }
+    }
+
+    /** Biểu tượng mũi tên hướng xuống để thu gọn Bottom Sheet. */
+    val ChevronDown: ImageVector by lazy {
+        buildStrokeIcon(name = "ChevronDown") {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(6f, 9f)
+                lineTo(12f, 15f)
+                lineTo(18f, 9f)
+            }
+        }
+    }
+
+    /** Biểu tượng dấu nhân để bỏ chọn từng ghế hoặc đóng bảng nổi. */
+    val Close: ImageVector by lazy {
+        buildStrokeIcon(name = "Close") {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2f,
+                strokeLineCap = StrokeCap.Round,
+            ) {
+                moveTo(6f, 6f)
+                lineTo(18f, 18f)
+                moveTo(18f, 6f)
+                lineTo(6f, 18f)
+            }
+        }
+    }
+
+    /** Biểu tượng tâm ngắm để định vị nhanh một ghế trên sơ đồ Canvas. */
+    val Locate: ImageVector by lazy {
+        buildStrokeIcon(name = "Locate") {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 1.9f,
+                strokeLineCap = StrokeCap.Round,
+            ) {
+                // Vòng tròn trung tâm.
+                moveTo(12f, 6.5f)
+                arcTo(5.5f, 5.5f, 0f, true, true, 11.99f, 6.5f)
+                // Bốn vạch tâm ngắm.
+                moveTo(12f, 3f)
+                lineTo(12f, 5.5f)
+                moveTo(12f, 18.5f)
+                lineTo(12f, 21f)
+                moveTo(3f, 12f)
+                lineTo(5.5f, 12f)
+                moveTo(18.5f, 12f)
+                lineTo(21f, 12f)
+            }
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(12f, 10.3f)
+                arcTo(1.7f, 1.7f, 0f, true, true, 11.99f, 10.3f)
+                close()
+            }
+        }
+    }
+
+    /** Biểu tượng dấu tích gọn cho trạng thái đã chọn. */
+    val Check: ImageVector by lazy {
+        buildStrokeIcon(name = "Check") {
+            path(
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = 2.1f,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            ) {
+                moveTo(5.5f, 12.5f)
+                lineTo(10f, 17f)
+                lineTo(18.5f, 7.5f)
+            }
+        }
+    }
+
+    /**
+     * Hàm tiện ích khởi tạo [ImageVector] chuẩn 24×24 dp dùng chung cho toàn bộ icon.
+     *
+     * Tác dụng:
+     * Tránh lặp lại cấu hình khung nhìn `24f × 24f` khi định nghĩa từng biểu tượng vector.
+     *
+     * Đầu vào:
+     * @param name Tên định danh của biểu tượng vector.
+     * @param block Khối dựng các đường vẽ `path` bên trong [ImageVector.Builder].
+     *
+     * Đầu ra:
+     * @return Thể hiện [ImageVector] đã hoàn thiện.
+     */
+    private inline fun buildStrokeIcon(
+        name: String,
+        block: ImageVector.Builder.() -> Unit,
+    ): ImageVector = ImageVector.Builder(
+        name = name,
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).apply(block).build()
+}

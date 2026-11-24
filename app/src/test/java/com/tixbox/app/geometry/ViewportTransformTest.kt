@@ -387,4 +387,89 @@ class ViewportTransformTest {
         controller.updateBounds(landscapeBounds)
         assertEquals(landscapeBounds.defaultViewport(), controller.viewport)
     }
+
+    /**
+     * Kiểm tra [ViewportState.lerp] nội suy tuyến tính chính xác ở các mốc `0f`, `0.5f` và `1f`.
+     *
+     * Tác dụng:
+     * Bảo đảm nền tảng toán học cho hoạt ảnh mượt định vị ghế và đặt lại góc nhìn không sai lệch.
+     *
+     * Đầu vào:
+     * Hai trạng thái [ViewportState] khác nhau về cả tỷ lệ phóng lẫn độ dịch chuyển.
+     *
+     * Đầu ra:
+     * Xác nhận `fraction = 0f` trả `start`, `1f` trả `target`, `0.5f` trả đúng trung điểm.
+     */
+    @Test
+    fun viewportStateLerpInterpolatesScaleAndOffsetAccurately() {
+        val start = ViewportState(scale = 1.0f, offset = Offset(10f, -20f))
+        val target = ViewportState(scale = 3.0f, offset = Offset(-90f, 80f))
+
+        assertEquals(start, ViewportState.lerp(start, target, 0f))
+        assertEquals(target, ViewportState.lerp(start, target, 1f))
+        val mid = ViewportState.lerp(start, target, 0.5f)
+        assertEquals(2.0f, mid.scale, 1e-5f)
+        assertOffsetNear(Offset(-40f, 30f), mid.offset)
+    }
+
+    /**
+     * Kiểm tra [ViewportBounds.centeredOn] và [ViewportController.focusOn] định vị chính xác cả ghế trung tâm
+     * lẫn ghế góc cuối hàng `O7` luôn nằm trọn phía trên phần che đáy của Bottom Sheet thu gọn.
+     *
+     * Tác dụng:
+     * Xác minh ghế giữa sơ đồ được căn đúng vào tâm `viewportRect`, còn ghế góc dưới-phải `O7`
+     * sau khi kẹp biên vẫn có toàn bộ khung ghế nằm trọn bên trên cạnh dưới `viewportRect.bottom`
+     * (chừa chỗ cho Bottom Sheet thu gọn).
+     *
+     * Đầu vào:
+     * Khung nhìn dọc có phần che đáy Bottom Sheet (`bottom = 1400f`), ghế trung tâm `I7` và ghế đôi góc `O7`.
+     *
+     * Đầu ra:
+     * Xác nhận `focusOn` đạt tỷ lệ `>= 2.5 * fitScale`, tâm `I7` trùng tâm `viewportRect`,
+     * và toàn bộ hình chữ nhật màn hình của `O7` nằm trong `viewportRect`.
+     */
+    @Test
+    fun focusOnCentersInteriorSeatAndKeepsBottomCornerO7FullyAboveCollapsedSheet() {
+        val boundsWithSheet = ViewportBounds(
+            worldBounds = geometry.worldBounds,
+            viewportRect = Rect(left = 24f, top = 24f, right = 1056f, bottom = 1400f),
+        )
+        val controller = ViewportController()
+        controller.updateBounds(boundsWithSheet)
+
+        // 1. Ghế trung tâm I7 được căn đúng tâm khung nhìn ở mức >= 2.5x fitScale.
+        val centerSeat = geometry.seatById.getValue("I7")
+        controller.focusOn(centerSeat.rect)
+        assertEquals(
+            boundsWithSheet.fitScale * ViewportController.FOCUS_SCALE_MULTIPLIER,
+            controller.viewport.scale,
+            1e-4f,
+        )
+        assertOffsetNear(
+            boundsWithSheet.viewportRect.center,
+            controller.viewport.worldToScreen(centerSeat.rect.center),
+            epsilon = 1.0f,
+        )
+
+        // 2. Ghế đôi góc dưới-phải O7 sau kẹp biên vẫn nằm hoàn toàn trong viewportRect (phía trên sheet).
+        val o7 = geometry.seatById.getValue("O7")
+        controller.focusOn(o7.rect)
+        val o7Screen = controller.viewport.worldToScreen(o7.rect)
+        assertTrue(
+            "O7.left=${o7Screen.left} phải >= ${boundsWithSheet.viewportRect.left}",
+            o7Screen.left >= boundsWithSheet.viewportRect.left - 0.5f,
+        )
+        assertTrue(
+            "O7.right=${o7Screen.right} phải <= ${boundsWithSheet.viewportRect.right}",
+            o7Screen.right <= boundsWithSheet.viewportRect.right + 0.5f,
+        )
+        assertTrue(
+            "O7.top=${o7Screen.top} phải >= ${boundsWithSheet.viewportRect.top}",
+            o7Screen.top >= boundsWithSheet.viewportRect.top - 0.5f,
+        )
+        assertTrue(
+            "O7.bottom=${o7Screen.bottom} phải <= ${boundsWithSheet.viewportRect.bottom} (trên mép sheet)",
+            o7Screen.bottom <= boundsWithSheet.viewportRect.bottom + 0.5f,
+        )
+    }
 }

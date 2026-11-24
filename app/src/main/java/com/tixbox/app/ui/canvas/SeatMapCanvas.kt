@@ -62,9 +62,11 @@ private class CanvasSizeHolder(
  * @param uiState Trạng thái hiện tại chứa danh sách 192 ghế và nguồn phản hồi chạm [SeatMapUiState.tapFeedback].
  * @param geometry Hình học tọa độ thế giới đã tính sẵn bởi [com.tixbox.app.geometry.HallLayoutEngine].
  * @param controller [ViewportController] quản lý góc nhìn camera của sơ đồ.
- * @param onSeatTapped Callback nhận mã ghế trúng chạm (hoặc `null` nếu chạm lối đi/vùng trống).
+ * @param onSeatTapped Callback nhận mã ghế trúng chạm (hoặc `null` nếu chạm lối đi/vùng trống trong phần Canvas nhìn thấy).
  * @param modifier [Modifier] bố cục từ màn hình cha.
- * @param bottomInsetPx Chiều cao vùng che ở cạnh dưới tính bằng pixel (mặc định `0f` ở Phase 2, dự phòng cho Bottom Sheet Phase 3).
+ * @param bottomInsetPx Chiều cao vùng che ở cạnh dưới của Bottom Sheet thu gọn (pixel), tính một lần duy nhất cho [ViewportBounds].
+ * @param visibleHeightProvider Hàm cung cấp chiều cao vùng Canvas thực tế phía trên mép trên của Bottom Sheet (pixel); chỉ đọc trong pha vẽ và callback tap để không gây recomposition khi trượt sheet.
+ * @param onInteractionStart Callback gọi ngay tại thời điểm `down` hợp lệ trên Canvas (trước khi `up`) để hủy cả animation camera lẫn yêu cầu định vị đang chờ thu gọn sheet.
  *
  * Đầu ra:
  * Hiển thị một bề mặt vẽ `Canvas` duy nhất có hỗ trợ kéo, phóng thu quanh tâm hai ngón và chạm chọn ghế chính xác.
@@ -77,8 +79,12 @@ fun SeatMapCanvas(
     onSeatTapped: (String?) -> Unit,
     modifier: Modifier = Modifier,
     bottomInsetPx: Float = 0f,
+    visibleHeightProvider: () -> Float = { Float.POSITIVE_INFINITY },
+    onInteractionStart: () -> Unit = {},
 ) {
     val currentOnSeatTapped by rememberUpdatedState(onSeatTapped)
+    val currentVisibleHeightProvider by rememberUpdatedState(visibleHeightProvider)
+    val currentOnInteractionStart by rememberUpdatedState(onInteractionStart)
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
     val screenLabelText = stringResource(id = R.string.screen_label)
@@ -146,6 +152,10 @@ fun SeatMapCanvas(
             .semantics { contentDescription = canvasDescription }
             .pointerInput(geometry, controller) {
                 detectSeatMapGestures(
+                    onInteractionStart = {
+                        controller.cancelAnimation()
+                        currentOnInteractionStart()
+                    },
                     onTransform = { previousCentroid, panDelta, zoomFactor ->
                         controller.applyTransform(
                             previousCentroid = previousCentroid,
@@ -157,10 +167,19 @@ fun SeatMapCanvas(
                         if (controller.bounds == null || size.width <= 0 || size.height <= 0) {
                             return@detectSeatMapGestures
                         }
+                        val effectiveVisibleHeight = currentVisibleHeightProvider()
+                            .coerceIn(0f, size.height.toFloat())
+                        val insideVisibleCanvas = effectiveVisibleHeight > 0f &&
+                            tapPosition.x in 0f..size.width.toFloat() &&
+                            tapPosition.y in 0f..effectiveVisibleHeight
+                        if (!insideVisibleCanvas) {
+                            // Tap ngoài vùng Canvas còn nhìn thấy giữ nguyên tapFeedback và danh sách chọn.
+                            return@detectSeatMapGestures
+                        }
                         val currentViewport = controller.viewport
                         val visibleWorld = currentViewport.visibleWorldRect(
                             canvasWidth = size.width.toFloat(),
-                            canvasHeight = size.height.toFloat(),
+                            canvasHeight = effectiveVisibleHeight,
                         )
                         val worldPoint = currentViewport.screenToWorld(tapPosition)
                         val hitSeat = SeatHitTester.findSeat(
@@ -174,12 +193,15 @@ fun SeatMapCanvas(
             },
     ) {
         if (controller.bounds == null) return@Canvas
+        val effectiveVisibleHeight = currentVisibleHeightProvider().coerceIn(0f, size.height)
         renderHall(
             geometry = geometry,
             uiState = uiState,
             resources = resources,
             viewport = controller.viewport,
             minSeatNumberWidthPx = minSeatNumberWidthPx,
+            visibleCanvasHeightPx = effectiveVisibleHeight,
+            focusPulseProgress = controller.focusPulse.value,
         )
     }
 }

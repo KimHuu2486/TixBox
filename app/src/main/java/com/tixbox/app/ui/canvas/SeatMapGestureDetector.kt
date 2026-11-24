@@ -21,13 +21,15 @@ import kotlin.math.max
  * Tác dụng:
  * Tách bạch hoàn toàn hai nhánh xử lý: nhánh Pan/Pinch chỉ cập nhật camera qua [onTransform],
  * còn nhánh Tap chỉ chạy qua [onTap] sau khi toàn bộ ngón tay nhấc lên và thỏa đủ điều kiện
- * chạm một ngón hợp lệ. Kiểm soát cả lượt `Main` và lượt `Final` để xử lý đúng trường hợp
- * `down` đã bị tiêu thụ sẵn, sự kiện bị thành phần cha tiêu thụ ở lượt `Final`, và trường hợp
- * hai ngón chạm dưới ngưỡng `touchSlop` rồi nhấc lần lượt theo bất kỳ thứ tự nào mà không sinh tap ảo.
+ * chạm một ngón hợp lệ. Gọi ngay [onInteractionStart] khi nhận một `down` hợp lệ (chưa bị tiêu thụ)
+ * để hủy lập tức mọi hoạt ảnh camera đang chạy. Kiểm soát cả lượt `Main` và lượt `Final` nhằm
+ * xử lý đúng trường hợp `down` bị tiêu thụ sẵn, bị thành phần cha tiêu thụ ở lượt `Final`,
+ * và hai ngón dưới ngưỡng `touchSlop` nhấc lần lượt theo bất kỳ thứ tự nào mà không sinh tap ảo.
  *
  * Đầu vào:
  * @param onTransform Callback cho nhánh Pan/Pinch, nhận `(previousCentroid, panDelta, zoomFactor)` bằng pixel.
  * @param onTap Callback cho nhánh Tap một ngón hợp lệ, nhận vị trí nhấc ngón trên màn hình bằng pixel.
+ * @param onInteractionStart Callback gọi ngay khi Canvas nhận `down` hợp lệ chưa bị tiêu thụ (dùng để hủy animation camera).
  *
  * Đầu ra:
  * Chạy vòng lặp lắng nghe sự kiện chạm suốt vòng đời `pointerInput` và phát đúng nhánh tương ứng.
@@ -35,6 +37,7 @@ import kotlin.math.max
 suspend fun PointerInputScope.detectSeatMapGestures(
     onTransform: (previousCentroid: Offset, panDelta: Offset, zoomFactor: Float) -> Unit,
     onTap: (Offset) -> Unit,
+    onInteractionStart: () -> Unit = {},
 ) {
     val touchSlop = viewConfiguration.touchSlop
     awaitEachGesture {
@@ -56,11 +59,15 @@ suspend fun PointerInputScope.detectSeatMapGestures(
         // Kiểm tra lượt Final của chính sự kiện down để phát hiện thành phần cha tiêu thụ down.
         val downFinal = awaitPointerEvent(PointerEventPass.Final)
         peakPointerCount = max(peakPointerCount, downFinal.changes.size)
-        if (peakPointerCount > 1 || downFinal.changes.any { it.isConsumed }) {
+        val downConsumed = firstDown.isConsumed || downFinal.changes.any { it.isConsumed }
+        if (peakPointerCount > 1 || downConsumed) {
             tapCanceled = true
         }
-        if (firstDown.isConsumed || downFinal.changes.any { it.isConsumed }) {
+        if (downConsumed) {
             transformCanceled = true
+        } else {
+            // Down hợp lệ thuộc về Canvas: hủy ngay mọi animation camera đang chạy để ngón tay chiếm quyền.
+            onInteractionStart()
         }
 
         var anyPressed = downFinal.changes.any { it.pressed }

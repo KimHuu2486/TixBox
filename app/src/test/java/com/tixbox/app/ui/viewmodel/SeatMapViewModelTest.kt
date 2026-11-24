@@ -1,11 +1,15 @@
 package com.tixbox.app.ui.viewmodel
 
+import androidx.lifecycle.SavedStateHandle
 import com.tixbox.app.data.MockHallRepository
 import com.tixbox.app.domain.model.SeatAvailability
+import com.tixbox.app.domain.model.SeatCategory
 import com.tixbox.app.ui.format.PriceFormatter
 import com.tixbox.app.ui.state.SeatMapUiState
 import com.tixbox.app.ui.state.SeatTapFeedback
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -15,14 +19,14 @@ import org.junit.Test
  *
  * Tác dụng:
  * Xác minh ViewModel cung cấp đúng trạng thái ban đầu gồm 192 ghế và thông tin suất chiếu tiếng Việt,
- * xử lý phản hồi chạm [SeatTapFeedback] từ một nguồn duy nhất mà không biến đổi dữ liệu gốc,
- * và hàm định dạng tiền VND chính xác.
+ * xử lý đầy đủ nghiệp vụ chọn/bỏ chọn ghế, ghế đã đặt/khóa chỉ xem thông tin, tính tổng tiền (kể cả ghế đôi),
+ * xóa ghế, bỏ chọn hết, xác nhận đặt vé giả lập, lưu/khôi phục qua [SavedStateHandle] và làm sạch dữ liệu bẩn.
  *
  * Đầu vào:
- * Khởi tạo [SeatMapViewModel] mặc định và các trạng thái [SeatMapUiState] mẫu.
+ * Khởi tạo [SeatMapViewModel] với [SavedStateHandle] trống hoặc chứa dữ liệu lưu mẫu/bẩn.
  *
  * Đầu ra:
- * Xác nhận tính đúng đắn của tầng trạng thái và tiện ích định dạng giá vé.
+ * Xác nhận tính đúng đắn của toàn bộ tầng trạng thái và nghiệp vụ Phase 3.
  */
 class SeatMapViewModelTest {
 
@@ -37,11 +41,11 @@ class SeatMapViewModelTest {
      * Giá trị hiện tại của [SeatMapViewModel.uiState].
      *
      * Đầu ra:
-     * Xác nhận 192 ghế, phân khu 108/70/14, `tapFeedback == None`, danh sách chọn ban đầu rỗng và suất chiếu không rỗng.
+     * Xác nhận 192 ghế, phân khu 108/70/14, `tapFeedback == None`, danh sách chọn ban đầu rỗng, tổng tiền `0L`.
      */
     @Test
     fun initialUiStateContains192SeatsAndConsistentCounts() {
-        val viewModel = SeatMapViewModel()
+        val viewModel = SeatMapViewModel(SavedStateHandle())
         val state = viewModel.uiState.value
 
         assertEquals(192, state.totalSeatCount)
@@ -56,45 +60,255 @@ class SeatMapViewModelTest {
         assertNull(state.focusedSeatId)
         assertTrue(state.selectedSeatIds.isEmpty())
         assertTrue(state.bookedSeatIds.isEmpty())
+        assertEquals(0L, state.totalPriceVnd)
+        assertEquals(0, state.totalViewerCapacity)
         assertTrue(state.showtime.movieTitle.isNotBlank())
     }
 
     /**
-     * Kiểm tra [SeatMapViewModel.onCanvasTapped] cập nhật đúng nguồn phản hồi [SeatTapFeedback] mà không chọn ghế.
+     * Ca P3-S1a: Chạm ghế còn trống sẽ chọn (`SELECTED`), chạm lại sẽ bỏ chọn về đúng trạng thái gốc `AVAILABLE`;
+     * ghế đã đặt hoặc không khả dụng chỉ hiển thị thông tin mà không thêm vào danh sách chọn.
      *
      * Tác dụng:
-     * Xác minh chạm trúng ghế chuyển trạng thái sang [SeatTapFeedback.SeatHit], chạm ghế khác cập nhật mã mới,
-     * chạm vùng trống (`null`) hoặc mã không tồn tại chuyển sang [SeatTapFeedback.EmptySpace] và xóa vòng nhấn,
-     * đồng thời giữ `selectedSeatIds` rỗng và không sửa `baseAvailability`.
+     * Bảo đảm dữ liệu mock gốc luôn bất biến và tổng tiền chỉ tính từ các ghế hợp lệ đang chọn.
      *
      * Đầu vào:
-     * Chuỗi gọi `onCanvasTapped("E5")`, `onCanvasTapped("N3")`, `onCanvasTapped(null)` và `onCanvasTapped("Z99")`.
+     * Một ghế Thường còn trống, một ghế VIP còn trống, một ghế Đôi còn trống, một ghế `RESERVED`
+     * và một ghế `UNAVAILABLE` lấy trực tiếp từ [MockHallRepository].
      *
      * Đầu ra:
-     * Xác nhận [SeatMapUiState.tapFeedback] và [SeatMapUiState.focusedSeatId] đồng bộ ở mọi bước.
+     * Xác nhận chọn/bỏ chọn đúng, tổng tiền cộng đúng `75.000 + 115.000 + 210.000 = 400.000 ₫`,
+     * ghế đôi tính 1 đối tượng / 1 đơn giá / 2 chỗ ngồi và dữ liệu gốc `baseAvailability` không đổi.
      */
     @Test
-    fun onCanvasTappedUpdatesSingleFeedbackSourceWithoutSelectingSeats() {
-        val viewModel = SeatMapViewModel()
-        val e5Before = viewModel.uiState.value.findSeatById("E5")!!.baseAvailability
+    fun tapSelectionTogglePricingAndReadOnlyNonAvailableSeats() {
+        val viewModel = SeatMapViewModel(SavedStateHandle())
+        val initialSeats = viewModel.uiState.value.seats
+        val standardSeat = initialSeats.first {
+            it.category == SeatCategory.STANDARD && it.baseAvailability == SeatAvailability.AVAILABLE
+        }
+        val vipSeat = initialSeats.first {
+            it.category == SeatCategory.VIP && it.baseAvailability == SeatAvailability.AVAILABLE
+        }
+        val coupleSeat = initialSeats.first {
+            it.category == SeatCategory.COUPLE && it.baseAvailability == SeatAvailability.AVAILABLE
+        }
+        val reservedSeat = initialSeats.first { it.baseAvailability == SeatAvailability.RESERVED }
+        val unavailableSeat = initialSeats.first { it.baseAvailability == SeatAvailability.UNAVAILABLE }
 
-        viewModel.onCanvasTapped("E5")
-        assertEquals(SeatTapFeedback.SeatHit("E5"), viewModel.uiState.value.tapFeedback)
-        assertEquals("E5", viewModel.uiState.value.focusedSeatId)
-        assertTrue(viewModel.uiState.value.selectedSeatIds.isEmpty())
-        assertEquals(e5Before, viewModel.uiState.value.findSeatById("E5")!!.baseAvailability)
+        // Chọn lần lượt 3 hạng ghế khác nhau.
+        viewModel.onCanvasTapped(standardSeat.id)
+        viewModel.onCanvasTapped(vipSeat.id)
+        viewModel.onCanvasTapped(coupleSeat.id)
 
-        viewModel.onCanvasTapped("N3")
-        assertEquals(SeatTapFeedback.SeatHit("N3"), viewModel.uiState.value.tapFeedback)
-        assertEquals("N3", viewModel.uiState.value.focusedSeatId)
+        val afterSelect = viewModel.uiState.value
+        assertEquals(listOf(standardSeat.id, vipSeat.id, coupleSeat.id), afterSelect.selectedSeatIds)
+        assertEquals(3, afterSelect.selectedSeats.size)
+        assertEquals(75_000L + 115_000L + 210_000L, afterSelect.totalPriceVnd)
+        assertEquals(4, afterSelect.totalViewerCapacity)
+        assertEquals(SeatAvailability.SELECTED, afterSelect.effectiveAvailability(standardSeat))
+        assertEquals(SeatAvailability.SELECTED, afterSelect.effectiveAvailability(coupleSeat))
+        assertEquals(SeatAvailability.AVAILABLE, standardSeat.baseAvailability)
+        assertEquals(SeatAvailability.AVAILABLE, coupleSeat.baseAvailability)
 
+        // Chạm lại ghế VIP đang chọn → bỏ chọn và trở về AVAILABLE.
+        viewModel.onCanvasTapped(vipSeat.id)
+        val afterDeselect = viewModel.uiState.value
+        assertEquals(listOf(standardSeat.id, coupleSeat.id), afterDeselect.selectedSeatIds)
+        assertEquals(SeatAvailability.AVAILABLE, afterDeselect.effectiveAvailability(vipSeat))
+        assertEquals(75_000L + 210_000L, afterDeselect.totalPriceVnd)
+        assertEquals(SeatTapFeedback.SeatHit(vipSeat.id), afterDeselect.tapFeedback)
+
+        // Chạm ghế RESERVED và UNAVAILABLE: chỉ đổi tapFeedback để xem thông tin, không thay đổi danh sách chọn.
+        viewModel.onCanvasTapped(reservedSeat.id)
+        assertEquals(SeatTapFeedback.SeatHit(reservedSeat.id), viewModel.uiState.value.tapFeedback)
+        assertEquals(listOf(standardSeat.id, coupleSeat.id), viewModel.uiState.value.selectedSeatIds)
+
+        viewModel.onCanvasTapped(unavailableSeat.id)
+        assertEquals(SeatTapFeedback.SeatHit(unavailableSeat.id), viewModel.uiState.value.tapFeedback)
+        assertEquals(listOf(standardSeat.id, coupleSeat.id), viewModel.uiState.value.selectedSeatIds)
+
+        // Chạm vùng trống hoặc mã lạ: đặt EmptySpace nhưng giữ nguyên danh sách đang chọn.
         viewModel.onCanvasTapped(null)
         assertEquals(SeatTapFeedback.EmptySpace, viewModel.uiState.value.tapFeedback)
-        assertNull(viewModel.uiState.value.focusedSeatId)
+        assertEquals(listOf(standardSeat.id, coupleSeat.id), viewModel.uiState.value.selectedSeatIds)
 
         viewModel.onCanvasTapped("Z99")
         assertEquals(SeatTapFeedback.EmptySpace, viewModel.uiState.value.tapFeedback)
-        assertNull(viewModel.uiState.value.focusedSeatId)
+        assertEquals(listOf(standardSeat.id, coupleSeat.id), viewModel.uiState.value.selectedSeatIds)
+    }
+
+    /**
+     * Ca P3-S1b: Kiểm tra các thao tác từ Bottom Sheet: [SeatMapViewModel.inspectSeat],
+     * [SeatMapViewModel.removeSelectedSeat], [SeatMapViewModel.clearSelection] và [SeatMapViewModel.confirmBooking].
+     *
+     * Tác dụng:
+     * Xác minh đồng bộ hai chiều giữa Bottom Sheet và Canvas, đặt vé giả lập chuyển ghế sang `RESERVED`
+     * mà không sửa dữ liệu gốc và sau đó chạm vào ghế vừa đặt chỉ xem thông tin.
+     *
+     * Đầu vào:
+     * Chọn 3 ghế còn trống, thực hiện định vị, xóa 1 ghế, xác nhận đặt vé rồi kiểm tra đặt khi rỗng.
+     *
+     * Đầu ra:
+     * Xác nhận `BookingConfirmation` khớp số ghế/tổng tiền, ghế vừa đặt có `isBookedInSession == true`
+     * và không thể chọn lại, còn `clearSelection` xóa sạch danh sách chọn.
+     */
+    @Test
+    fun bottomSheetActionsAndMockBookingUpdateStateConsistently() {
+        val viewModel = SeatMapViewModel(SavedStateHandle())
+        val availables = viewModel.uiState.value.seats
+            .filter { it.baseAvailability == SeatAvailability.AVAILABLE }
+        val s1 = availables[0]
+        val s2 = availables[1]
+        val s3 = availables[2]
+
+        viewModel.onCanvasTapped(s1.id)
+        viewModel.onCanvasTapped(s2.id)
+        viewModel.onCanvasTapped(s3.id)
+
+        // Định vị ghế chỉ cập nhật tapFeedback, không bỏ chọn ghế.
+        viewModel.inspectSeat(s1.id)
+        assertEquals(SeatTapFeedback.SeatHit(s1.id), viewModel.uiState.value.tapFeedback)
+        assertEquals(listOf(s1.id, s2.id, s3.id), viewModel.uiState.value.selectedSeatIds)
+
+        // Xóa 1 ghế từ Bottom Sheet.
+        viewModel.removeSelectedSeat(s2.id)
+        assertEquals(listOf(s1.id, s3.id), viewModel.uiState.value.selectedSeatIds)
+        assertEquals(SeatAvailability.AVAILABLE, viewModel.uiState.value.effectiveAvailability(s2))
+
+        // Xác nhận đặt vé giả lập.
+        val expectedTotal = s1.priceVnd + s3.priceVnd
+        val confirmation = viewModel.confirmBooking()
+        assertNotNull(confirmation)
+        assertEquals(2, confirmation!!.seatCount)
+        assertEquals(expectedTotal, confirmation.totalPriceVnd)
+
+        val afterBook = viewModel.uiState.value
+        assertTrue(afterBook.selectedSeatIds.isEmpty())
+        assertEquals(0L, afterBook.totalPriceVnd)
+        assertEquals(SeatTapFeedback.None, afterBook.tapFeedback)
+        assertTrue(afterBook.isBookedInSession(s1.id))
+        assertTrue(afterBook.isBookedInSession(s3.id))
+        assertFalse(afterBook.isBookedInSession(s2.id))
+        assertEquals(SeatAvailability.RESERVED, afterBook.effectiveAvailability(s1))
+        assertEquals(SeatAvailability.AVAILABLE, s1.baseAvailability)
+
+        // Chạm lại ghế vừa đặt không thể chọn lại.
+        viewModel.onCanvasTapped(s1.id)
+        assertTrue(viewModel.uiState.value.selectedSeatIds.isEmpty())
+        assertEquals(SeatTapFeedback.SeatHit(s1.id), viewModel.uiState.value.tapFeedback)
+
+        // Đặt vé khi chưa chọn ghế trả null.
+        assertNull(viewModel.confirmBooking())
+
+        // Chọn lại s2 rồi gọi clearSelection.
+        viewModel.onCanvasTapped(s2.id)
+        assertEquals(listOf(s2.id), viewModel.uiState.value.selectedSeatIds)
+        viewModel.clearSelection()
+        assertTrue(viewModel.uiState.value.selectedSeatIds.isEmpty())
+        assertEquals(0L, viewModel.uiState.value.totalPriceVnd)
+    }
+
+    /**
+     * Ca P3-S1c: Lưu và khôi phục trạng thái đầy đủ qua [SavedStateHandle] sang một [SeatMapViewModel] mới.
+     *
+     * Tác dụng:
+     * Mô phỏng tái tạo tiến trình/Activity với cùng `SavedStateHandle` và kiểm chứng toàn bộ danh sách chọn,
+     * danh sách đã đặt trong phiên và phản hồi chạm được bảo toàn trọn vẹn bằng kiểu tương thích `Bundle`.
+     *
+     * Đầu vào:
+     * `viewModel1` đặt vé 1 ghế, chọn 2 ghế khác và chạm 1 ghế; khởi tạo `viewModel2(handle)` dùng chung `handle`.
+     *
+     * Đầu ra:
+     * Xác nhận `selectedSeatIds`, `bookedSeatIds`, `totalPriceVnd` và `tapFeedback` của `viewModel2` khớp 100%.
+     */
+    @Test
+    fun savedStateHandleRoundTripRestoresSelectedBookedAndFeedback() {
+        val handle = SavedStateHandle()
+        val viewModel1 = SeatMapViewModel(handle)
+        val availables = viewModel1.uiState.value.seats
+            .filter { it.baseAvailability == SeatAvailability.AVAILABLE }
+        val bookedSeat = availables[0]
+        val selected1 = availables[1]
+        val selected2 = availables[2]
+
+        viewModel1.onCanvasTapped(bookedSeat.id)
+        viewModel1.confirmBooking()
+        viewModel1.onCanvasTapped(selected1.id)
+        viewModel1.onCanvasTapped(selected2.id)
+
+        // Khởi tạo ViewModel hoàn toàn mới từ cùng SavedStateHandle.
+        val viewModel2 = SeatMapViewModel(handle)
+        val restored = viewModel2.uiState.value
+
+        assertEquals(setOf(bookedSeat.id), restored.bookedSeatIds)
+        assertEquals(listOf(selected1.id, selected2.id), restored.selectedSeatIds)
+        assertEquals(selected1.priceVnd + selected2.priceVnd, restored.totalPriceVnd)
+        assertEquals(SeatTapFeedback.SeatHit(selected2.id), restored.tapFeedback)
+    }
+
+    /**
+     * Ca P3-S1d: Làm sạch dữ liệu bẩn/không nhất quán trong [SavedStateHandle] ngay khi khôi phục.
+     *
+     * Tác dụng:
+     * Xác minh quá trình khôi phục loại bỏ mã ghế không tồn tại, mã trùng lặp, ghế vốn `RESERVED`
+     * hoặc `UNAVAILABLE` khỏi cả `bookedSeatIds` lẫn `selectedSeatIds`, loại ghế đã đặt khỏi
+     * `selectedSeatIds`, và đưa `tapFeedback` có mã lạ về [SeatTapFeedback.None].
+     *
+     * Đầu vào:
+     * [SavedStateHandle] chứa sẵn danh sách chọn/đặt lẫn mã lạ `"Z99"`, mã trùng, ghế gốc `RESERVED`,
+     * ghế gốc `UNAVAILABLE`, ghế chồng lấn giữa `booked` và `selected`, cùng `tapFeedback` trỏ mã lạ.
+     *
+     * Đầu ra:
+     * Xác nhận trạng thái khôi phục hoàn toàn sạch, không trùng lặp và các khóa đã ghi đè sạch vào handle.
+     */
+    @Test
+    fun savedStateHandleRestoreSanitizesDirtyAndInconsistentEntries() {
+        val repository = MockHallRepository()
+        val seats = repository.getSeats()
+        val availables = seats.filter { it.baseAvailability == SeatAvailability.AVAILABLE }
+        val bookedValid = availables[0]
+        val selectedValid = availables[1]
+        val baseReserved = seats.first { it.baseAvailability == SeatAvailability.RESERVED }
+        val baseUnavailable = seats.first { it.baseAvailability == SeatAvailability.UNAVAILABLE }
+
+        val dirtyHandle = SavedStateHandle(
+            mapOf(
+                SeatMapViewModel.KEY_BOOKED_IDS to arrayListOf(
+                    bookedValid.id,
+                    bookedValid.id,
+                    baseReserved.id,
+                    baseUnavailable.id,
+                    "Z99",
+                ),
+                SeatMapViewModel.KEY_SELECTED_IDS to arrayListOf(
+                    selectedValid.id,
+                    selectedValid.id,
+                    bookedValid.id,
+                    baseReserved.id,
+                    baseUnavailable.id,
+                    "NO_SUCH_SEAT",
+                ),
+                SeatMapViewModel.KEY_TAP_FEEDBACK_KIND to SeatMapViewModel.FEEDBACK_KIND_SEAT,
+                SeatMapViewModel.KEY_TAP_FEEDBACK_SEAT_ID to "Z99",
+            ),
+        )
+
+        val viewModel = SeatMapViewModel(dirtyHandle)
+        val state = viewModel.uiState.value
+
+        assertEquals(setOf(bookedValid.id), state.bookedSeatIds)
+        assertEquals(listOf(selectedValid.id), state.selectedSeatIds)
+        assertEquals(selectedValid.priceVnd, state.totalPriceVnd)
+        assertEquals(SeatTapFeedback.None, state.tapFeedback)
+        assertEquals(
+            arrayListOf(selectedValid.id),
+            dirtyHandle.get<ArrayList<String>>(SeatMapViewModel.KEY_SELECTED_IDS),
+        )
+        assertEquals(
+            arrayListOf(bookedValid.id),
+            dirtyHandle.get<ArrayList<String>>(SeatMapViewModel.KEY_BOOKED_IDS),
+        )
     }
 
     /**

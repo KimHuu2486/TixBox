@@ -47,29 +47,31 @@ com.tixbox.app/
 ├── ui/
 │   ├── canvas/
 │   │   ├── SeatMapResources.kt     # Cache TextLayoutResult (gồm số ghế 1..14), Path, Stroke, PathEffect ngoài vòng vẽ
-│   │   ├── SeatMapRenderer.kt      # Hàm vẽ thuần trên DrawScope cho màn chiếu, lối đi, ghế, vòng nhấn, nhãn & số ghế
-│   │   ├── SeatMapGestureDetector.kt # Bộ nhận dạng cử chỉ hợp nhất trên 1 awaitEachGesture (Main + Final)
-│   │   ├── ViewportController.kt   # Trạng thái camera UI (chỉ đọc trong pha draw và callback chạm)
-│   │   └── SeatMapCanvas.kt        # Compose Canvas duy nhất hiển thị 192 ghế + Pan/Zoom/Hit-testing
+│   │   ├── SeatMapRenderer.kt      # Hàm vẽ thuần trên DrawScope + drawSeatGraphic tái sử dụng cho mẫu ghế UI
+│   │   ├── SeatMapGestureDetector.kt # Bộ nhận dạng cử chỉ hợp nhất trên 1 awaitEachGesture (Main + Final, hủy hoạt ảnh khi chạm)
+│   │   ├── ViewportController.kt   # Trạng thái camera UI, hoạt ảnh định vị focusOn và vòng nhấn focusPulse
+│   │   └── SeatMapCanvas.kt        # Compose Canvas duy nhất hiển thị 192 ghế + Pan/Zoom/Hit-testing cắt theo mép Bottom Sheet
+│   ├── components/
+│   │   ├── TixBoxIcons.kt          # Bộ biểu tượng vector nét mảnh 24 dp nội bộ theo Clean Ticket
+│   │   └── SelectionBottomSheet.kt # Material 3 Bottom Sheet thu gọn/mở rộng, danh sách cuộn, định vị, xóa ghế, đặt vé mẫu
 │   ├── format/
 │   │   ├── PriceFormatter.kt       # Định dạng tiền tệ tiếng Việt (ví dụ: 75.000 ₫)
 │   │   └── SeatLabels.kt           # Ánh xạ enum miền sang chuỗi tiếng Việt trong strings.xml
 │   ├── screen/
-│   │   └── SeatMapScreen.kt        # Màn hình chính ghép tiêu đề, SeatMapCanvas và chân trang phản hồi chạm
+│   │   └── SeatMapScreen.kt        # Màn hình chính dùng BottomSheetScaffold đồng bộ Canvas và SelectionBottomSheet
 │   ├── state/
-│   │   └── SeatMapUiState.kt       # Trạng thái UI bất biến + SeatTapFeedback (nguồn dữ liệu duy nhất)
+│   │   └── SeatMapUiState.kt       # Trạng thái UI bất biến + SeatTapFeedback + BookingConfirmation
 │   ├── theme/
 │   │   ├── Color.kt                # Bảng 4 màu cố định của Clean Ticket
 │   │   ├── Type.kt                 # Hệ thống chữ Roboto phân cấp rõ ràng
 │   │   └── Theme.kt                # Material 3 Light Theme cố định (tắt dynamicColor)
 │   └── viewmodel/
-│       └── SeatMapViewModel.kt     # ViewModel giữ StateFlow<SeatMapUiState> và onCanvasTapped
+│       └── SeatMapViewModel.kt     # ViewModel + SavedStateHandle giữ StateFlow<SeatMapUiState> dùng chung Canvas ↔ Sheet
 └── MainActivity.kt                 # Khởi tạo TixBoxTheme, ViewModel và SeatMapScreen
 ```
 
-Các mô-đun dự kiến bổ sung ở các giai đoạn tiếp theo:
+Các mô-đun dự kiến bổ sung ở giai đoạn tiếp theo:
 
-- `ui/components/SelectionBottomSheet.kt` (Phase 3)
 - `ui/components/FilterBar.kt` & `ui/components/LegendPanel.kt` (Phase 4)
 
 ## 4. Luồng dữ liệu và quyền sở hữu trạng thái
