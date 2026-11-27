@@ -6,7 +6,7 @@
 
 ## Tính năng
 
-- **Sơ đồ 192 ghế** gồm 15 hàng `A–O` theo bố cục `4 | 6 | 4` (hàng `A` vát còn 10 ghế): 108 ghế thường (75.000 ₫), 70 ghế VIP (115.000 ₫) và 14 ghế đôi (210.000 ₫, chiếm hai cột, sức chứa 2 người). Có màn chiếu, hai lối đi dọc, nhãn hàng và nhãn phân khu.
+- **Sơ đồ 192 ghế** gồm 15 hàng `A–O` theo bố cục `4 | 6 | 4`: 108 ghế thường (75.000 ₫), 70 ghế VIP (115.000 ₫) và 14 ghế đôi (210.000 ₫, chiếm hai cột, sức chứa 2 người). Có màn chiếu, hai lối đi dọc, nhãn hàng và nhãn phân khu.
 - **Bốn trạng thái ghế:** `Còn trống`, `Đang chọn`, `Đã đặt`, `Không khả dụng`, phân biệt bằng nền, kiểu viền (liền hoặc đứt) và ký hiệu (`✓`, `—`, `×`) thay vì chỉ bằng màu. Ghế còn trống có màu nền và viền riêng theo hạng ghế.
 - **Pan, Pinch-to-Zoom và chạm chọn:** kéo một ngón có giới hạn biên, phóng thu hai ngón quanh tâm hai ngón trong khoảng `0,8x–5,0x` tỷ lệ vừa khít, chạm chọn hoặc bỏ chọn ghế chính xác sau khi đã kéo hoặc phóng.
 - **Bảng chú thích, bộ lọc, Reset View:** lọc theo hạng ghế và trạng thái (ghế không khớp bị làm mờ, hiển thị điều kiện đang lọc, nút xóa lọc, thông báo khi không có kết quả); Reset View đưa sơ đồ về góc nhìn mặc định bằng hoạt ảnh và không xóa lựa chọn hay bộ lọc.
@@ -16,7 +16,11 @@
 
 ## Hướng dẫn chạy
 
-**Yêu cầu:** Android Studio hỗ trợ Android Gradle Plugin 9.4.1 (dùng JDK đi kèm Android Studio), Android SDK platform 37. Ứng dụng hỗ trợ từ Android 8.0 (`minSdk 26`). Dự án được kiểm chứng trên emulator Pixel_9 (Android 16, API 36).
+**Yêu cầu môi trường**
+
+- Android Studio hỗ trợ Android Gradle Plugin 9.4.1 và đã cài Android SDK Platform 37.
+- Dự án dùng Gradle Wrapper 9.6.0 và yêu cầu JDK 25 cho Gradle daemon. Thiết lập Gradle JDK trong Android Studio hoặc `JAVA_HOME` khi chạy từ terminal. Có thể dùng JBR đi kèm Android Studio nếu đó là phiên bản 25.
+- Ứng dụng hỗ trợ từ Android 8.0 (`minSdk 26`). Dự án đã được kiểm thử trên emulator Pixel_9 (Android 16, API 36).
 
 **Chạy bằng Android Studio:** mở thư mục dự án, đợi Gradle đồng bộ rồi chạy cấu hình `app` trên emulator hoặc thiết bị thật.
 
@@ -86,7 +90,7 @@ anchor    = (previousCentroid - offset) / scale
 rawOffset = (previousCentroid + panDelta) - anchor * newScale
 ```
 
-Điểm thế giới nằm dưới tâm hai ngón (`anchor`) được giữ nguyên vị trí trên màn hình sau khi đổi tỷ lệ.
+Trước khi kẹp biên, điểm thế giới `anchor` được ánh xạ đến tâm hai ngón ở sự kiện hiện tại (`previousCentroid + panDelta`). Khi chỉ pinch tại chỗ, tâm này giữ nguyên. Nếu offset chạm giới hạn, điểm neo có thể lệch trên trục bị kẹp.
 
 **Giới hạn Pan.** Offset được kẹp độc lập trên từng trục. Với `v0`, `v1` là hai biên vùng nhìn, `w0`, `w1` là hai biên thế giới trên trục đó và `s` là tỷ lệ phóng:
 
@@ -117,7 +121,7 @@ Do hit-testing chạy trong không gian thế giới bằng đúng phép biến 
 ## Tối ưu hiệu năng
 
 - Chỉ một `Canvas` cho cả 192 ghế; không tạo View hay Composable riêng cho từng ghế.
-- `HallGeometry`, `Path`, `Stroke`, `PathEffect`, `CornerRadius` và toàn bộ `TextLayoutResult` (kể cả số ghế `1..14`) được tạo một lần ngoài vòng vẽ trong `SeatMapResources`; hàm vẽ ghế dùng chung các hằng số này.
+- `SeatMapScreen` tạo và lưu `HallGeometry` theo danh sách ghế. `SeatMapCanvas` lưu `SeatMapResources` để tái sử dụng `Path`, `Stroke`, `PathEffect`, `CornerRadius` và các `TextLayoutResult` (gồm số ghế `1..14`) giữa các lần vẽ.
 - Vòng vẽ cắt theo vùng nhìn thấy (`clipRect` và `visibleWorldRect`) và bỏ qua ghế nằm ngoài màn hình hoặc bị Bottom Sheet che.
 - Trạng thái camera, vòng nhấn định vị, tiến độ hoạt ảnh và chiều cao vùng nhìn thấy chỉ được đọc trong pha vẽ hoặc callback cử chỉ, tránh recomposition toàn màn hình khi kéo, phóng hay trượt sheet.
 - Số liệu đo bằng `dumpsys gfxinfo` trên emulator Pixel_9 (API 36) khi phóng, thu và kéo liên tục (2.569 khung hình): 1,83% khung hình trễ hạn; thời gian khung hình ở phân vị 50%, 90%, 95%, 99% lần lượt là 16, 16, 22 và 27 ms. Đây là số đo trên máy ảo nên chỉ mang tính tham khảo.
